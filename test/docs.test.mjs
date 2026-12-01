@@ -39,8 +39,17 @@ test('the generator dependencies are pinned to an exact version and the lock fil
 
 test('every workflow action is pinned to a full commit, and the workflow runs the cross-check', () => {
   const text = read('.github/workflows/test.yml')
-  for (const line of text.split('\n').filter((l) => l.includes('uses: '))) assert.ok(/@[0-9a-f]{40}/.test(line), line)
+  for (const file of fs.readdirSync(new URL('../.github/workflows/', import.meta.url)).filter((f) => f.endsWith('.yml'))) {
+    for (const line of read('.github/workflows/' + file).split('\n').filter((l) => l.includes('uses: '))) assert.ok(/@[0-9a-f]{40}/.test(line), `${file}: ${line}`)
+  }
   assert.ok(text.includes('make-vectors.mjs --check') && text.includes('crosscheck.mjs') && text.includes('mutation-proof.mjs'))
+})
+
+test('the release workflow only builds from a version tag, has the permissions that an attestation needs and no more, and tells how to verify', () => {
+  const text = read('.github/workflows/release.yml')
+  assert.ok(text.includes('attest-build-provenance') && text.includes('id-token: write') && text.includes('attestations: write') && text.includes('contents: write'))
+  assert.ok(text.includes('^v[0-9]+') && text.includes('gh attestation verify'))
+  assert.equal(/pull_request_target|secrets[.]/.test(text), false)
 })
 
 test('the documents are plain text for people: no em or en dash, no double asterisks, no stray control characters', () => {

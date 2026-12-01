@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.4
+- A release workflow: for every version tag it builds the archive from that tag, writes SHA256SUMS and a provenance attestation, and puts both on the release. Check a download with: gh attestation verify pq-receipt-vectors-<tag>.tar.gz --repo holistis/pq-receipt-vectors. The vectors and the code are unchanged.
+
 ## 0.3.3
 - generate/exhaustive.mjs: every combination of five states of an entry over three algorithms, under every assignment of required, distrusted or free to them (3375 cases), compared with an oracle that shares no code with the verifier. In the gate and in CI. generate/exhaustive-bench.mjs shows which of the planted faults it notices (15 of 43, by accept or refuse). The vectors and the code of the verifier are unchanged.
 

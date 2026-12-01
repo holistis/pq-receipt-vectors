@@ -1,6 +1,6 @@
 {
   "format": "pq-receipt-vectors",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "policy": "strict-v1 (see METHOD.md)",
   "signingPrefix": "x402-pq-vectors/v1",
   "knownAlgs": [
