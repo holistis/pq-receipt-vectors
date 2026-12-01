@@ -1,0 +1,43 @@
+# Builds the archive of a release from its tag, writes its SHA-256 and makes a provenance attestation, so that anyone can check that an archive
+# was built by this repository from this tag: gh attestation verify <archive> --repo holistis/pq-receipt-vectors
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to build and attest, for example v0.3.3
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: The tag must look like a version
+        run: |
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version tag: ${TAG}"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build the archive and its checksum
+        run: |
+          git archive --format=tar.gz --prefix="pq-receipt-vectors-${TAG}/" -o "pq-receipt-vectors-${TAG}.tar.gz" "${TAG}"
+          sha256sum "pq-receipt-vectors-${TAG}.tar.gz" > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: pq-receipt-vectors-${{ env.TAG }}.tar.gz
+      - name: Put the archive and the checksum on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${TAG}" "pq-receipt-vectors-${TAG}.tar.gz" SHA256SUMS --clobber

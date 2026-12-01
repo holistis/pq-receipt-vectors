@@ -158,7 +158,7 @@ const vectors = [
 
 const file = {
   format: 'pq-receipt-vectors',
-  version: '0.3.3',
+  version: '0.3.4',
   policy: 'strict-v1 (see METHOD.md)',
   signingPrefix: SIGNING_PREFIX,
   knownAlgs: ['EdDSA', 'ES256K', 'ML-DSA-65', 'SLH-DSA-SHA2-128s'],
