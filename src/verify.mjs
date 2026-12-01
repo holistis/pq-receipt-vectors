@@ -60,7 +60,7 @@ function readPolicy(trusted, policy) {
   if (!policy || typeof policy !== 'object' || !Array.isArray(policy.require) || !policy.require.every((a) => typeof a === 'string')) throw new TypeError('policy.require must be an array of algorithm names')
   // distrust: algorithms whose trust has been withdrawn (for instance after a break). An entry of such an algorithm is still part of the signer set, but its signature is neither
   // checked nor counted. A name that is not a known algorithm is a typo, and a typo must not switch anything silently.
-  const distrust = policy.distrust === undefined ? [] : policy.distrust
+  const distrust = Object.hasOwn(policy, 'distrust') && policy.distrust !== undefined ? policy.distrust : [] // an own field only: a polluted Object.prototype must not switch the check of extras off
   if (!Array.isArray(distrust) || !distrust.every((a) => KNOWN_ALGS.includes(a))) throw new TypeError('policy.distrust must be an array of known algorithm names')
   if (distrust.some((a) => policy.require.includes(a))) throw new TypeError('policy.require and policy.distrust name the same algorithm')
   return { required: [...policy.require], distrust: [...distrust] }
@@ -97,7 +97,10 @@ function decide(envelope, trusted, required, distrust) {
   for (const need of required) if (!algs.includes(need)) return reject('MISSING_REQUIRED_ALG')
   const set = signerSet(entries)
   for (const e of entries) {
-    if (distrust.includes(e.alg)) continue // withdrawn: the entry is bound by the signer set but its signature says nothing any more
+    if (distrust.includes(e.alg)) { // withdrawn: the entry is bound by the signer set, its key id and its bytes are not looked at, but its text must still be canonical base64url
+      try { decodeB64u(e.sig) } catch { return reject('BAD_SIGNATURE') }
+      continue
+    }
     const known = Object.prototype.hasOwnProperty.call(trusted, e.kid) ? trusted[e.kid] : null
     if (!known || typeof known !== 'object' || known.alg !== e.alg) return reject('UNTRUSTED_KEY')
     const key = trustedKey(known)

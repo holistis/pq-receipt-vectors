@@ -1,6 +1,6 @@
-// Benchmark of the detectors against the planted faults: which of the 36 faults of tools/faults.mjs does each detector notice?
+// Benchmark of the detectors against the planted faults: which of the faults of tools/faults.mjs does each detector notice?
 //   tests     the unit tests of this repository (without the tests of the battery itself)
-//   vectors   only accept or reject of the 40 vectors, reason ignored (what a verifier written elsewhere is held to)
+//   vectors   only accept or reject of the vectors, reason ignored (what a verifier written elsewhere is held to)
 //   battery   the attack battery, black box, on the receipt of the fixture
 // Every fault is planted in a copy of src/verify.mjs in a temporary folder; the real files are never touched. A detector "notices" a fault when it goes red.
 // The unchanged copy must be green on all three first. Usage: node tools/battery-bench.mjs [--md file]

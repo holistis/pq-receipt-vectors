@@ -39,7 +39,7 @@ export function verifyWithNoble(envelope, trusted, policy) {
   if (!policy.require.every((a) => list.some((s) => s.alg === a))) return false
   const signers = list.map((s) => `${s.alg}:${s.kid}`).sort().join(',') // the signer set, which every signature covers
   return list.every((s) => {
-    if (distrust.includes(s.alg)) return true // withdrawn: bound by the signer set, not looked at
+    if (distrust.includes(s.alg)) return b64uStrict(s.sig) !== null // withdrawn: bound by the signer set, its bytes and key id not looked at, its text still canonical
     const key = Object.hasOwn(trusted, s.kid) ? trusted[s.kid] : null
     if (!key || key.alg !== s.alg) return false
     const spki = b64uStrict(key.spki)

@@ -1,6 +1,6 @@
 // An attack battery for verifiers of receipts that carry more than one signature (a classical one and a post-quantum one).
 // It does not need to know the format. A format is described by a small codec (receipt <-> neutral model); the battery then attacks a valid receipt in
-// about twenty ways (strip, duplicate, relabel, swap, flip, truncate, splice, re-encode, break the structure, ...) and compares what the verifier says with
+// more than twenty ways (strip, duplicate, relabel, swap, flip, truncate, splice, re-encode, break the structure, ...) and compares what the verifier says with
 // what the policy that its maker declared requires. Nothing here judges a policy: it checks that a verifier does what it says it does.
 //
 // Neutral model:  { payload: Buffer, entries: [{ alg: string, kid: string, sig: Buffer }] }

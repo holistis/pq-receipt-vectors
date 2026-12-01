@@ -66,6 +66,13 @@ test('a distrusted entry is not trusted by being ignored: removing it, adding it
   assert.equal(verifyReceipt(relabelled, data.trusted, policy).accept, false)
 })
 
+test('the withdrawal of trust is read from the policy itself, not from the prototype', () => {
+  const policy = { require: ['EdDSA', 'ML-DSA-65'] }
+  const flipped = clone(good.envelope); flipped.signatures[1].sig = flipped.signatures[1].sig.slice(0, -4) + 'AAAA'
+  Object.prototype.distrust = ['ML-DSA-65']
+  try { assert.equal(verifyReceipt(flipped, data.trusted, policy).accept, false, 'a polluted prototype must not withdraw trust in the lattice signature') } finally { delete Object.prototype.distrust }
+})
+
 test('every field is read exactly once, so what is checked is what is used', () => {
   const reads = {}
   const spy = (target, name, value, label) => Object.defineProperty(target, name, { enumerable: true, get() { reads[label] = (reads[label] || 0) + 1; return value } })
