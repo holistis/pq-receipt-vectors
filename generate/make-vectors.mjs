@@ -1,6 +1,6 @@
 // Generates vectors/receipt-policy-v0.json. Everything is deterministic: the test keys come from fixed labels, and the signatures are deterministic
 // (EdDSA, RFC 6979 ECDSA, ML-DSA without extra randomness), so running this again gives the same bytes. The signing is done with noble (pure JavaScript);
-// the reference verifier in src/ uses OpenSSL through Node. Two separately written implementations have to agree before a vector counts.
+// the reference verifier in src/ uses OpenSSL through Node. Two implementations written by the same author have to agree before a vector counts; the comparison runs in the tests and in crosscheck.mjs.
 // Usage: node make-vectors.mjs [--check]   (--check compares with the committed file and fails on any difference)
 import crypto from 'node:crypto'
 import fs from 'node:fs'
