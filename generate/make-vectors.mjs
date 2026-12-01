@@ -1,4 +1,4 @@
-// Generates vectors/receipt-policy-v0.json. Everything is deterministic: the test keys come from fixed labels, and the signatures are deterministic
+// Generates vectors/receipt-policy-v1.json. Everything is deterministic: the test keys come from fixed labels, and the signatures are deterministic
 // (EdDSA, RFC 6979 ECDSA, ML-DSA without extra randomness), so running this again gives the same bytes. The signing is done with noble (pure JavaScript);
 // the reference verifier in src/ uses OpenSSL through Node. Two implementations written by the same author have to agree before a vector counts; the comparison runs in the tests and in crosscheck.mjs.
 // Usage: node make-vectors.mjs [--check]   (--check compares with the committed file and fails on any difference)
@@ -12,21 +12,22 @@ import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { SIGNING_PREFIX } from '../src/verify.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const OUT = path.join(here, '..', 'vectors', 'receipt-policy-v0.json')
+const OUT = path.join(here, '..', 'vectors', 'receipt-policy-v1.json')
 const b64 = (bytes) => Buffer.from(bytes).toString('base64url')
 const seedOf = (label) => new Uint8Array(crypto.createHash('sha256').update(`pq-receipt-vectors/test-key/${label}`).digest())
 const enc = new TextEncoder()
-const input = (alg, kid, payload) => Buffer.concat([Buffer.from(`${SIGNING_PREFIX}\n${alg}\n${kid}\n`, 'utf8'), payload])
 
 // Test keys. Anyone can derive the private parts from the label (sha256 of "pq-receipt-vectors/test-key/<label>"): they protect nothing.
 const SPKI_PREFIX = { EdDSA: '302a300506032b6570032100', ES256K: '3056301006072a8648ce3d020106052b8104000a034200', 'ML-DSA-65': '308207b2300b0609608648016503040312038207a100' }
 const KEYS = {
   'ed-1': { alg: 'EdDSA', seed: seedOf('ed-1') },
+  'ed-2': { alg: 'EdDSA', seed: seedOf('ed-2') },
   'k1-1': { alg: 'ES256K', seed: seedOf('k1-1') },
   'pq-1': { alg: 'ML-DSA-65', seed: seedOf('pq-1') },
   'pq-unknown': { alg: 'ML-DSA-65', seed: seedOf('pq-unknown') },
-  'ed-2': { alg: 'EdDSA', seed: seedOf('ed-2') },
   'k1-unknown': { alg: 'ES256K', seed: seedOf('k1-unknown') },
+  'ed-attacker': { alg: 'EdDSA', seed: seedOf('ed-attacker') },
+  'pq-attacker': { alg: 'ML-DSA-65', seed: seedOf('pq-attacker') },
 }
 for (const k of Object.values(KEYS)) {
   if (k.alg === 'EdDSA') k.raw = ed25519.getPublicKey(k.seed)
@@ -36,20 +37,30 @@ for (const k of Object.values(KEYS)) {
 }
 const trusted = Object.fromEntries(['ed-1', 'ed-2', 'k1-1', 'pq-1'].map((kid) => [kid, { alg: KEYS[kid].alg, spki: KEYS[kid].spki }]))
 
-function sign(kid, message, { context } = {}) {
-  const k = KEYS[kid]
+function sign(key, message, { context } = {}) {
+  const k = KEYS[key]
   if (k.alg === 'EdDSA') return ed25519.sign(message, k.seed)
   if (k.alg === 'ES256K') return secp256k1.sign(message, k.seed, { prehash: true })
   return ml_dsa65.sign(message, k.secret, { extraEntropy: false, ...(context ? { context: enc.encode(context) } : {}) })
 }
-const entry = (kid, payload, over = {}) => {
-  const k = KEYS[kid]
-  const alg = over.alg ?? k.alg
-  const label = over.kid ?? kid
-  const message = over.rawMessage ?? input(alg, label, payload)
-  return { alg, kid: label, sig: over.sig ?? b64(sign(kid, message, { context: over.context })) }
+
+// An entry is described by { key, kid?, alg?, context?, rawMessage? }: the key that signs, and what is written in the envelope (kid and alg default to the key's own).
+// The signer set is "alg:kid" of every presented entry, sorted and joined with commas, and it is part of what each signature covers (METHOD.md, written again here on purpose).
+const K = (key, more = {}) => ({ key, ...more })
+const algOf = (spec) => spec.alg ?? KEYS[spec.key].alg
+const kidOf = (spec) => spec.kid ?? spec.key
+const setOf = (specs) => specs.map((s) => `${algOf(s)}:${kidOf(s)}`).sort().join(',')
+const input = (alg, kid, set, payload) => Buffer.concat([Buffer.from(`${SIGNING_PREFIX}\n${alg}\n${kid}\n${set}\n`, 'utf8'), payload])
+const signed = (specs, payload = P1) => {
+  const set = setOf(specs)
+  return specs.map((s) => {
+    const alg = algOf(s), kid = kidOf(s)
+    const message = s.rawMessage ?? input(alg, kid, set, payload)
+    return { alg, kid, sig: b64(sign(s.key, message, { context: s.context })) }
+  })
 }
 const flip = (text, position = 0) => { const bytes = Buffer.from(text, 'base64url'); bytes[position] ^= 0x01; return bytes.toString('base64url') }
+const flipped = (entry, position) => ({ ...entry, sig: flip(entry.sig, position) })
 // Changes only the spare bits of the last character, so the text decodes to the same bytes but is not what encoding those bytes gives back.
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const nonCanonical = (text) => {
@@ -69,51 +80,62 @@ const standardAlphabet = (text) => {
 }
 const env = (payload, signatures) => ({ payload: b64(payload), signatures })
 const DUAL = ['EdDSA', 'ML-DSA-65']
+const DUAL_K1 = ['ES256K', 'ML-DSA-65']
 const v = (id, cls, description, require, envelope, accept, reason) => ({ id, class: cls, description, policy: { require }, envelope, expect: { accept, reason } })
 
-const ed = entry('ed-1', P1), k1 = entry('k1-1', P1), pq = entry('pq-1', P1)
+// Each group is signed over its own signer set, so a signature belongs to the receipt it was made for.
+const [ed, pq] = signed([K('ed-1'), K('pq-1')]) // the hybrid receipt: EdDSA and ML-DSA-65
+const [k1h, pqk] = signed([K('k1-1'), K('pq-1')]) // the hybrid receipt with ES256K as the classical half
+const [ed3, k13, pq3] = signed([K('ed-1'), K('k1-1'), K('pq-1')]) // three signatures
+const [edAlone] = signed([K('ed-1')]) // a genuine classical-only receipt
+const [pqAlone] = signed([K('pq-1')]) // a genuine post-quantum-only receipt
 const vectors = [
   v('accept-dual-eddsa-mldsa65', 'accept', 'EdDSA and ML-DSA-65 both present and valid, policy requires both', DUAL, env(P1, [ed, pq]), true, 'OK'),
-  v('accept-dual-es256k-mldsa65', 'accept', 'ES256K and ML-DSA-65 both present and valid, policy requires both', ['ES256K', 'ML-DSA-65'], env(P1, [k1, pq]), true, 'OK'),
-  v('accept-classical-only-when-policy-is-classical', 'accept', 'Only EdDSA, and the policy only asks for EdDSA: the policy decides, nothing is refused for being classical', ['EdDSA'], env(P1, [ed]), true, 'OK'),
-  v('accept-extra-valid-known-signature', 'accept', 'A third known signature that is valid is allowed next to the required two', DUAL, env(P1, [ed, k1, pq]), true, 'OK'),
-  v('reject-downgrade-classical-only', 'downgrade', 'Policy requires both, only the classical EdDSA signature is present', DUAL, env(P1, [ed]), false, 'MISSING_REQUIRED_ALG'),
-  v('reject-downgrade-pq-only', 'downgrade', 'Policy requires both, only the ML-DSA-65 signature is present', DUAL, env(P1, [pq]), false, 'MISSING_REQUIRED_ALG'),
+  v('accept-dual-es256k-mldsa65', 'accept', 'ES256K and ML-DSA-65 both present and valid, policy requires both', DUAL_K1, env(P1, [k1h, pqk]), true, 'OK'),
+  v('accept-classical-only-when-policy-is-classical', 'accept', 'A receipt that was made classical-only, and the policy only asks for EdDSA: the policy decides, nothing is refused for being classical', ['EdDSA'], env(P1, [edAlone]), true, 'OK'),
+  v('accept-extra-valid-known-signature', 'accept', 'A third known signature that is valid is allowed next to the required two', DUAL, env(P1, [ed3, k13, pq3]), true, 'OK'),
+  v('reject-downgrade-classical-only', 'downgrade', 'Policy requires both, the receipt was made classical-only and carries only the EdDSA signature', DUAL, env(P1, [edAlone]), false, 'MISSING_REQUIRED_ALG'),
+  v('reject-downgrade-pq-only', 'downgrade', 'Policy requires both, the receipt was made post-quantum-only and carries only the ML-DSA-65 signature', DUAL, env(P1, [pqAlone]), false, 'MISSING_REQUIRED_ALG'),
   v('reject-downgrade-pq-entry-empty', 'downgrade', 'The ML-DSA-65 entry is kept but its signature is empty', DUAL, env(P1, [ed, { ...pq, sig: '' }]), false, 'BAD_SIGNATURE'),
-  v('reject-classical-valid-pq-flipped-bit', 'tamper', 'EdDSA valid, one bit of the ML-DSA-65 signature flipped', DUAL, env(P1, [ed, { ...pq, sig: flip(pq.sig, 10) }]), false, 'BAD_SIGNATURE'),
-  v('reject-classical-flipped-bit-pq-valid', 'tamper', 'ML-DSA-65 valid, one bit of the EdDSA signature flipped', DUAL, env(P1, [{ ...ed, sig: flip(ed.sig, 3) }, pq]), false, 'BAD_SIGNATURE'),
+  v('reject-downgrade-es256k-required-but-missing', 'downgrade', 'Policy requires ES256K and ML-DSA-65, only the ML-DSA-65 signature is present', DUAL_K1, env(P1, [pqAlone]), false, 'MISSING_REQUIRED_ALG'),
+  v('reject-pq-half-stripped-from-hybrid-under-classical-policy', 'binding', 'A hybrid receipt with its ML-DSA-65 entry taken away, shown to a verifier that only asks for EdDSA: the EdDSA signature covered the signer set with both entries, so it no longer verifies', ['EdDSA'], env(P1, [ed]), false, 'BAD_SIGNATURE'),
+  v('reject-classical-half-stripped-from-hybrid-under-pq-policy', 'binding', 'A hybrid receipt with its EdDSA entry taken away, shown to a verifier that only asks for ML-DSA-65: the ML-DSA-65 signature covered the signer set with both entries, so it no longer verifies', ['ML-DSA-65'], env(P1, [pq]), false, 'BAD_SIGNATURE'),
+  v('reject-signature-without-alg-and-kid-binding', 'binding', 'Signatures made over the bare payload, without the label, algorithm, key id and signer set in front', DUAL, env(P1, signed([K('ed-1', { rawMessage: P1 }), K('pq-1', { rawMessage: P1 })])), false, 'BAD_SIGNATURE'),
+  v('reject-signature-made-without-the-signer-set', 'binding', 'Signatures made over the label, algorithm, key id and payload but without the signer set: the construction of the first version, no longer accepted', DUAL, env(P1, signed([K('ed-1', { rawMessage: Buffer.concat([Buffer.from(`${SIGNING_PREFIX}\nEdDSA\ned-1\n`), P1]) }), K('pq-1', { rawMessage: Buffer.concat([Buffer.from(`${SIGNING_PREFIX}\nML-DSA-65\npq-1\n`), P1]) })])), false, 'BAD_SIGNATURE'),
+  v('reject-classical-valid-pq-flipped-bit', 'tamper', 'EdDSA valid, one bit of the ML-DSA-65 signature flipped', DUAL, env(P1, [ed, flipped(pq, 10)]), false, 'BAD_SIGNATURE'),
+  v('reject-classical-flipped-bit-pq-valid', 'tamper', 'ML-DSA-65 valid, one bit of the EdDSA signature flipped', DUAL, env(P1, [flipped(ed, 3), pq]), false, 'BAD_SIGNATURE'),
   v('reject-payload-changed-after-signing', 'tamper', 'Both signatures made over amount 10000, the payload says 20000', DUAL, env(P2, [ed, pq]), false, 'BAD_SIGNATURE'),
-  v('reject-signatures-of-another-receipt', 'tamper', 'Valid signatures of a different receipt attached to this payload', DUAL, env(P1, [entry('ed-1', P2), entry('pq-1', P2)]), false, 'BAD_SIGNATURE'),
+  v('reject-signatures-of-another-receipt', 'tamper', 'Valid signatures of a different receipt attached to this payload', DUAL, env(P1, signed([K('ed-1'), K('pq-1')], P2)), false, 'BAD_SIGNATURE'),
   v('reject-truncated-pq-signature', 'tamper', 'The ML-DSA-65 signature is one byte short', DUAL, env(P1, [ed, { ...pq, sig: b64(Buffer.from(pq.sig, 'base64url').subarray(0, -1)) }]), false, 'BAD_SIGNATURE'),
-  v('reject-pq-signature-with-other-context', 'tamper', 'The ML-DSA-65 signature was made with context string "x", the policy uses the empty context', DUAL, env(P1, [ed, entry('pq-1', P1, { context: 'x' })]), false, 'BAD_SIGNATURE'),
-  v('reject-signature-without-alg-and-kid-binding', 'binding', 'Signatures made over the bare payload, without the label, algorithm and key id in front', DUAL, env(P1, [entry('ed-1', P1, { rawMessage: P1 }), entry('pq-1', P1, { rawMessage: P1 })]), false, 'BAD_SIGNATURE'),
+  v('reject-pq-signature-with-other-context', 'tamper', 'The ML-DSA-65 signature was made with context string "x", the policy uses the empty context', DUAL, env(P1, signed([K('ed-1'), K('pq-1', { context: 'x' })])), false, 'BAD_SIGNATURE'),
+  v('reject-extra-known-signature-invalid', 'tamper', 'Required two valid, an extra ES256K signature with a flipped bit: every present signature must verify', DUAL, env(P1, [ed3, flipped(k13, 5), pq3]), false, 'BAD_SIGNATURE'),
+  v('reject-es256k-required-flipped-bit', 'tamper', 'Policy requires ES256K and ML-DSA-65, ML-DSA-65 valid, one bit of the ES256K signature flipped', DUAL_K1, env(P1, [flipped(k1h, 5), pqk]), false, 'BAD_SIGNATURE'),
+  v('reject-q-day-attacker-pq-signature-under-issuer-kid', 'forgery', 'A genuine EdDSA signature next to an ML-DSA-65 signature made by an attacker key and written under the issuer key id pq-1: the signer set is right, the signature is not the issuer\'s', DUAL, env(P1, signed([K('ed-1'), K('pq-attacker', { kid: 'pq-1' })])), false, 'BAD_SIGNATURE'),
+  v('reject-q-day-attacker-classical-signature-under-issuer-kid', 'forgery', 'A forged EdDSA signature made by an attacker key and written under the issuer key id ed-1, next to a genuine ML-DSA-65 signature: what a quantum computer would make of a classical key', DUAL, env(P1, signed([K('ed-attacker', { kid: 'ed-1' }), K('pq-1')])), false, 'BAD_SIGNATURE'),
   v('reject-unknown-algorithm-entry', 'unknown-alg', 'Both required signatures valid, plus an entry with an algorithm this policy does not know (ML-DSA-87)', DUAL, env(P1, [ed, pq, { alg: 'ML-DSA-87', kid: 'pq-87', sig: pq.sig }]), false, 'UNKNOWN_ALG'),
   v('reject-alg-none', 'unknown-alg', 'An entry with alg "none" and an empty signature next to valid ones', DUAL, env(P1, [ed, pq, { alg: 'none', kid: 'none', sig: '' }]), false, 'UNKNOWN_ALG'),
-  v('reject-duplicate-algorithm', 'duplicate', 'Two EdDSA entries to look like two signatures; no ML-DSA-65', DUAL, env(P1, [ed, entry('ed-1', P1)]), false, 'DUPLICATE_ALG'),
-  v('reject-duplicate-algorithm-with-all-required-present', 'duplicate', 'Both required signatures valid, plus a second valid EdDSA entry: the same algorithm twice is refused even when nothing is missing', DUAL, env(P1, [ed, pq, entry('ed-1', P1)]), false, 'DUPLICATE_ALG'),
+  v('reject-algorithm-label-in-other-case', 'unknown-alg', 'The EdDSA signature is valid for the proper label, only the algorithm label is written eddsa: labels are compared exactly', DUAL, env(P1, [{ ...ed, alg: 'eddsa' }, pq]), false, 'UNKNOWN_ALG'),
+  v('reject-duplicate-algorithm', 'duplicate', 'Two EdDSA entries to look like two signatures; no ML-DSA-65', DUAL, env(P1, signed([K('ed-1'), K('ed-1')])), false, 'DUPLICATE_ALG'),
+  v('reject-duplicate-algorithm-with-all-required-present', 'duplicate', 'Both required signatures valid, plus a second valid EdDSA entry, every signature made over the signer set as presented: the same algorithm twice is refused even when nothing is missing', DUAL, env(P1, signed([K('ed-1'), K('pq-1'), K('ed-1')])), false, 'DUPLICATE_ALG'),
   v('reject-eddsa-signature-relabelled-as-mldsa', 'relabel', 'The EdDSA signature bytes placed under the algorithm label ML-DSA-65', DUAL, env(P1, [ed, { alg: 'ML-DSA-65', kid: 'pq-1', sig: ed.sig }]), false, 'BAD_SIGNATURE'),
-  v('reject-kid-of-other-algorithm', 'relabel', 'An ML-DSA-65 entry that points at the EdDSA key id', DUAL, env(P1, [ed, { ...pq, kid: 'ed-1' }]), false, 'UNTRUSTED_KEY'),
-  v('reject-kid-points-at-another-trusted-key', 'relabel', 'A valid EdDSA signature of key ed-1, made over the signing input of key id ed-2, placed under ed-2: both keys are trusted, the signature belongs to the other one', DUAL, env(P1, [entry('ed-1', P1, { kid: 'ed-2' }), pq]), false, 'BAD_SIGNATURE'),
-  v('reject-algorithm-label-in-other-case', 'unknown-alg', 'The EdDSA signature is valid, only the algorithm label is written eddsa: labels are compared exactly', DUAL, env(P1, [{ ...ed, alg: 'eddsa' }, pq]), false, 'UNKNOWN_ALG'),
-  v('reject-valid-signature-from-untrusted-key', 'untrusted', 'A valid ML-DSA-65 signature made with a key that is not in the trusted set', DUAL, env(P1, [ed, entry('pq-unknown', P1)]), false, 'UNTRUSTED_KEY'),
-  v('reject-extra-entry-with-untrusted-key', 'untrusted', 'Required two valid, plus an extra ES256K entry whose signature is valid but whose key is not trusted: extra entries are not skipped', DUAL, env(P1, [ed, entry('k1-unknown', P1), pq]), false, 'UNTRUSTED_KEY'),
-  v('reject-downgrade-es256k-required-but-missing', 'downgrade', 'Policy requires ES256K and ML-DSA-65, only the ML-DSA-65 signature is present', ['ES256K', 'ML-DSA-65'], env(P1, [pq]), false, 'MISSING_REQUIRED_ALG'),
-  v('reject-es256k-required-flipped-bit', 'tamper', 'Policy requires ES256K and ML-DSA-65, ML-DSA-65 valid, one bit of the ES256K signature flipped', ['ES256K', 'ML-DSA-65'], env(P1, [{ ...k1, sig: flip(k1.sig, 5) }, pq]), false, 'BAD_SIGNATURE'),
-  v('reject-extra-known-signature-invalid', 'tamper', 'Required two valid, an extra ES256K signature with a flipped bit: every present signature must verify', DUAL, env(P1, [ed, { ...k1, sig: flip(k1.sig, 5) }, pq]), false, 'BAD_SIGNATURE'),
+  v('reject-kid-of-other-algorithm', 'relabel', 'An ML-DSA-65 entry that points at the EdDSA key id', DUAL, env(P1, signed([K('ed-1'), K('pq-1', { kid: 'ed-1' })])), false, 'UNTRUSTED_KEY'),
+  v('reject-kid-points-at-another-trusted-key', 'relabel', 'A valid EdDSA signature of key ed-1, made over the signing input of key id ed-2, placed under ed-2: both keys are trusted, the signature belongs to the other one', DUAL, env(P1, signed([K('ed-1', { kid: 'ed-2' }), K('pq-1')])), false, 'BAD_SIGNATURE'),
+  v('reject-valid-signature-from-untrusted-key', 'untrusted', 'A valid ML-DSA-65 signature made with a key that is not in the trusted set', DUAL, env(P1, signed([K('ed-1'), K('pq-unknown')])), false, 'UNTRUSTED_KEY'),
+  v('reject-extra-entry-with-untrusted-key', 'untrusted', 'Required two valid, plus an extra ES256K entry whose signature is valid but whose key is not trusted: extra entries are not skipped', DUAL, env(P1, signed([K('ed-1'), K('k1-unknown'), K('pq-1')])), false, 'UNTRUSTED_KEY'),
   v('reject-signatures-not-a-list', 'malformed', 'signatures is an object instead of a list', DUAL, { payload: b64(P1), signatures: { ed, pq } }, false, 'MALFORMED'),
   v('reject-no-signatures', 'malformed', 'An empty list of signatures', DUAL, env(P1, []), false, 'MALFORMED'),
   v('reject-base64-with-padding', 'malformed', 'The EdDSA signature written with base64 padding characters', DUAL, env(P1, [{ ...ed, sig: `${ed.sig}==` }, pq]), false, 'BAD_SIGNATURE'),
   v('reject-noncanonical-base64-trailing-bits', 'malformed', 'The EdDSA signature text decodes to the right bytes but its last character carries spare bits that encoding would not produce', DUAL, env(P1, [{ ...ed, sig: nonCanonical(ed.sig) }, pq]), false, 'BAD_SIGNATURE'),
   v('reject-standard-alphabet-in-signature', 'malformed', 'The ML-DSA-65 signature text uses the standard base64 characters plus and slash instead of minus and underscore: a lenient decoder reads the same bytes, a strict one refuses', DUAL, env(P1, [ed, { ...pq, sig: standardAlphabet(pq.sig) }]), false, 'BAD_SIGNATURE'),
   v('reject-noncanonical-payload-trailing-bits', 'malformed', 'The payload text decodes to the signed bytes but its last character carries spare bits that encoding would not produce', DUAL, { payload: nonCanonical(b64(P1)), signatures: [ed, pq] }, false, 'MALFORMED'),
-  v('reject-standard-alphabet-in-payload', 'malformed', 'The payload text uses plus and slash instead of minus and underscore and decodes to the signed bytes in a lenient decoder', DUAL, { payload: standardAlphabet(b64(P3)), signatures: [entry('ed-1', P3), entry('pq-1', P3)] }, false, 'MALFORMED'),
+  v('reject-standard-alphabet-in-payload', 'malformed', 'The payload text uses plus and slash instead of minus and underscore and decodes to the signed bytes in a lenient decoder', DUAL, { payload: standardAlphabet(b64(P3)), signatures: signed([K('ed-1'), K('pq-1')], P3) }, false, 'MALFORMED'),
   v('reject-base64-standard-alphabet', 'malformed', 'The payload text contains a character that is not in the base64url alphabet (a plus sign)', DUAL, { payload: Buffer.from(P1).toString('base64').replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/') + '+', signatures: [ed, pq] }, false, 'MALFORMED'),
 ]
 
 const file = {
   format: 'pq-receipt-vectors',
-  version: '0.1.0',
-  policy: 'strict-v0 (see METHOD.md)',
+  version: '0.2.0',
+  policy: 'strict-v1 (see METHOD.md)',
   signingPrefix: SIGNING_PREFIX,
   knownAlgs: ['EdDSA', 'ES256K', 'ML-DSA-65'],
   testKeys: 'derivable from the labels: seed = sha256("pq-receipt-vectors/test-key/" + label); the keys protect nothing',

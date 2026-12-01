@@ -10,8 +10,8 @@ import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { verifyReceipt } from '../src/verify.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const data = JSON.parse(fs.readFileSync(path.join(here, '..', 'vectors', 'receipt-policy-v0.json'), 'utf8'))
-const PREFIX = 'x402-pq-vectors/v0'
+const data = JSON.parse(fs.readFileSync(path.join(here, '..', 'vectors', 'receipt-policy-v1.json'), 'utf8'))
+const PREFIX = 'x402-pq-vectors/v1'
 const SPKI_LEN = { EdDSA: 44, ES256K: 88, 'ML-DSA-65': 1974 }
 const RAW_LEN = { EdDSA: 32, ES256K: 65, 'ML-DSA-65': 1952 }
 
@@ -34,6 +34,7 @@ export function verifyWithNoble(envelope, trusted, policy) {
   if (!list.every((s) => s.alg in SPKI_LEN)) return false
   if (new Set(list.map((s) => s.alg)).size !== list.length) return false
   if (!policy.require.every((a) => list.some((s) => s.alg === a))) return false
+  const signers = list.map((s) => `${s.alg}:${s.kid}`).sort().join(',') // the signer set, which every signature covers
   return list.every((s) => {
     const key = Object.hasOwn(trusted, s.kid) ? trusted[s.kid] : null
     if (!key || key.alg !== s.alg) return false
@@ -41,7 +42,7 @@ export function verifyWithNoble(envelope, trusted, policy) {
     const sig = b64uStrict(s.sig)
     if (!spki || !sig || spki.length !== SPKI_LEN[s.alg]) return false
     const raw = spki.subarray(spki.length - RAW_LEN[s.alg])
-    const message = Buffer.concat([Buffer.from(`${PREFIX}\n${s.alg}\n${s.kid}\n`), payload])
+    const message = Buffer.concat([Buffer.from(`${PREFIX}\n${s.alg}\n${s.kid}\n${signers}\n`), payload])
     try {
       if (s.alg === 'EdDSA') return ed25519.verify(sig, message, raw)
       if (s.alg === 'ES256K') return secp256k1.verify(sig, message, raw, { prehash: true })
@@ -100,7 +101,7 @@ for (let i = 0; i < trials; i++) {
 }
 console.log(`fuzz: ${trials} mutated receipts compared, ${accepted} of them accepted by both, total compared ${compared}, disagreements ${disagreements}`)
 
-// Two inputs on which the two verifiers are known to differ. They are not vectors, because strict-v0 does not decide them (METHOD.md, Known limits).
+// Two inputs on which the two verifiers are known to differ. They are not vectors, because strict-v1 does not decide them (METHOD.md, Known limits).
 // They are checked here so that the statement in the documents stays true: if a library changes its mind, this run goes red and the documents have to change.
 let knownChanged = 0
 const knownDifference = (name, openssl, noble, expectOpenssl, expectNoble) => {

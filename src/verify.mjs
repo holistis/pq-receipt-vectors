@@ -2,7 +2,7 @@
 // It exists to make the vectors executable and to show that they can be passed; it is not a library to ship. The policy is written in METHOD.md.
 import crypto from 'node:crypto'
 
-export const SIGNING_PREFIX = 'x402-pq-vectors/v0'
+export const SIGNING_PREFIX = 'x402-pq-vectors/v1'
 export const KNOWN_ALGS = ['EdDSA', 'ES256K', 'ML-DSA-65']
 const MAX_SIGNATURES = 8
 const MAX_PAYLOAD_TEXT = 1048576 // characters of base64url, so the work done before the first cheap refusal has a bound
@@ -17,9 +17,15 @@ export function decodeB64u(text) {
   return bytes
 }
 
-// What one signature covers: a fixed label, the algorithm and the key id, then the payload bytes. Binding alg and kid stops one signature being passed off under another label.
-export function signingInput(alg, kid, payload) {
-  return Buffer.concat([Buffer.from(`${SIGNING_PREFIX}\n${alg}\n${kid}\n`, 'utf8'), payload])
+// The signer set of a receipt: every entry as "alg:kid", sorted, joined with commas. Every signature covers it, so a signature made for a hybrid receipt
+// stops verifying the moment another entry is taken away, added or relabelled. Without it, a verifier that is handed one half of a hybrid accepts that half alone.
+export function signerSet(entries) {
+  return entries.map((e) => `${e.alg}:${e.kid}`).sort().join(',')
+}
+
+// What one signature covers: a fixed label, the algorithm, the key id, the signer set, then the payload bytes. Binding alg and kid stops one signature being passed off under another label.
+export function signingInput(alg, kid, set, payload) {
+  return Buffer.concat([Buffer.from(`${SIGNING_PREFIX}\n${alg}\n${kid}\n${set}\n`, 'utf8'), payload])
 }
 
 // The key a trusted entry stands for, or null when the entry cannot be used: not exactly canonical DER, or a key of another type than the label says.
@@ -82,13 +88,14 @@ function decide(envelope, trusted, required) {
   const algs = entries.map((e) => e.alg)
   if (new Set(algs).size !== algs.length) return reject('DUPLICATE_ALG')
   for (const need of required) if (!algs.includes(need)) return reject('MISSING_REQUIRED_ALG')
+  const set = signerSet(entries)
   for (const e of entries) {
     const known = Object.prototype.hasOwnProperty.call(trusted, e.kid) ? trusted[e.kid] : null
     if (!known || typeof known !== 'object' || known.alg !== e.alg) return reject('UNTRUSTED_KEY')
     const key = trustedKey(known)
     if (!key) return reject('UNTRUSTED_KEY')
     let ok = false
-    try { ok = checkSignature(e.alg, key, signingInput(e.alg, e.kid, payload), decodeB64u(e.sig)) } catch { ok = false }
+    try { ok = checkSignature(e.alg, key, signingInput(e.alg, e.kid, set, payload), decodeB64u(e.sig)) } catch { ok = false }
     if (!ok) return reject('BAD_SIGNATURE') // every signature that is present must verify, not only the required ones
   }
   return { accept: true, reason: 'OK' }

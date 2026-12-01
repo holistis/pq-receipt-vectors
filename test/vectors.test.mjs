@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { verifyReceipt, KNOWN_ALGS } from '../src/verify.mjs'
 
-const data = JSON.parse(fs.readFileSync(new URL('../vectors/receipt-policy-v0.json', import.meta.url), 'utf8'))
+const data = JSON.parse(fs.readFileSync(new URL('../vectors/receipt-policy-v1.json', import.meta.url), 'utf8'))
 const REASONS = ['OK', 'MALFORMED', 'UNKNOWN_ALG', 'DUPLICATE_ALG', 'MISSING_REQUIRED_ALG', 'UNTRUSTED_KEY', 'BAD_SIGNATURE']
-const CLASSES = ['accept', 'downgrade', 'tamper', 'binding', 'unknown-alg', 'duplicate', 'relabel', 'untrusted', 'malformed']
+const CLASSES = ['accept', 'downgrade', 'tamper', 'binding', 'forgery', 'unknown-alg', 'duplicate', 'relabel', 'untrusted', 'malformed']
 
 test('every vector gives the documented result, accept or reject and the reason, with the reference verifier', () => {
   for (const v of data.vectors) {

@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { verifyReceipt, decodeB64u, signingInput, trustedKey } from '../src/verify.mjs'
+import { verifyReceipt, decodeB64u, signingInput, signerSet, trustedKey } from '../src/verify.mjs'
 
 // Cases found by a reader that threw odd input at the reference verifier. Each one used to give a wrong accept or a crash, or is a limit that was missing.
-const data = JSON.parse(fs.readFileSync(new URL('../vectors/receipt-policy-v0.json', import.meta.url), 'utf8'))
+const data = JSON.parse(fs.readFileSync(new URL('../vectors/receipt-policy-v1.json', import.meta.url), 'utf8'))
 const good = data.vectors.find((v) => v.id === 'accept-dual-eddsa-mldsa65')
 const clone = (x) => JSON.parse(JSON.stringify(x))
 const run = (mutate, policy = good.policy, trusted = data.trusted) => { const e = clone(good.envelope); mutate(e); return verifyReceipt(e, trusted, policy) }
@@ -21,8 +21,9 @@ test('every trusted key of the file is canonical DER and of the type its label s
 
 test('a trusted key of another type than its label is never used: Ed25519 under the label ML-DSA-65 does not make a second post-quantum signature', () => {
   const trusted = { ...data.trusted, 'pq-1': { alg: 'ML-DSA-65', spki: data.trusted['ed-1'].spki } }
-  const sig = crypto.sign(null, signingInput('ML-DSA-65', 'pq-1', payloadBytes), edKey('ed-1'))
-  assert.equal(crypto.verify(null, signingInput('ML-DSA-65', 'pq-1', payloadBytes), crypto.createPublicKey({ key: decodeB64u(data.trusted['ed-1'].spki), format: 'der', type: 'spki' }), sig), true, 'the signature itself is valid, only the type is wrong')
+  const set = signerSet([{ alg: 'EdDSA', kid: 'ed-1' }, { alg: 'ML-DSA-65', kid: 'pq-1' }])
+  const sig = crypto.sign(null, signingInput('ML-DSA-65', 'pq-1', set, payloadBytes), edKey('ed-1'))
+  assert.equal(crypto.verify(null, signingInput('ML-DSA-65', 'pq-1', set, payloadBytes), crypto.createPublicKey({ key: decodeB64u(data.trusted['ed-1'].spki), format: 'der', type: 'spki' }), sig), true, 'the signature itself is valid, only the type is wrong')
   const r = run((e) => { e.signatures[1] = { alg: 'ML-DSA-65', kid: 'pq-1', sig: sig.toString('base64url') } }, good.policy, trusted)
   assert.deepEqual(outcome(r), [false, 'UNTRUSTED_KEY'])
 })
@@ -30,7 +31,7 @@ test('a trusted key of another type than its label is never used: Ed25519 under 
 test('ES256K means the curve secp256k1: a P-256 key under that label is not used', () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const trusted = { 'k1-1': { alg: 'ES256K', spki: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') } }
-  const sig = crypto.sign('sha256', signingInput('ES256K', 'k1-1', payloadBytes), { key: privateKey, dsaEncoding: 'ieee-p1363' })
+  const sig = crypto.sign('sha256', signingInput('ES256K', 'k1-1', 'ES256K:k1-1', payloadBytes), { key: privateKey, dsaEncoding: 'ieee-p1363' })
   const r = run((e) => { e.signatures = [{ alg: 'ES256K', kid: 'k1-1', sig: sig.toString('base64url') }] }, { require: ['ES256K'] }, trusted)
   assert.deepEqual(outcome(r), [false, 'UNTRUSTED_KEY'])
 })
@@ -70,15 +71,18 @@ test('an envelope that makes the code throw is refused as malformed, it does not
 
 test('the key id has a fixed shape, so the fields of the signing input cannot slide into each other', () => {
   // The signature of key ed-1 over payload "X\nrest" is also, byte for byte, the signature over payload "rest" under the key id "ed-1\nX".
-  const slid = signingInput('EdDSA', 'ed-1\nX', Buffer.from('rest'))
-  const original = signingInput('EdDSA', 'ed-1', Buffer.from('X\nrest'))
+  // The signature of key ed-1 over a payload that starts with the signer set twice is also, byte for byte, the signature over payload "rest" under a key id with a line feed in it.
+  const slidKid = 'ed-1\nEdDSA:ed-1'
+  const slid = signingInput('EdDSA', slidKid, signerSet([{ alg: 'EdDSA', kid: slidKid }]), Buffer.from('rest'))
+  const honestPayload = Buffer.from('EdDSA:ed-1\nEdDSA:ed-1\nrest')
+  const original = signingInput('EdDSA', 'ed-1', signerSet([{ alg: 'EdDSA', kid: 'ed-1' }]), honestPayload)
   assert.ok(slid.equals(original), 'the two signing inputs are the same bytes')
   const sig = crypto.sign(null, original, edKey('ed-1')).toString('base64url')
-  const trusted = { ...data.trusted, 'ed-1\nX': data.trusted['ed-1'] }
+  const trusted = { ...data.trusted, [slidKid]: data.trusted['ed-1'] }
   const policy = { require: ['EdDSA'] }
-  const honest = verifyReceipt({ payload: Buffer.from('X\nrest').toString('base64url'), signatures: [{ alg: 'EdDSA', kid: 'ed-1', sig }] }, trusted, policy)
+  const honest = verifyReceipt({ payload: honestPayload.toString('base64url'), signatures: [{ alg: 'EdDSA', kid: 'ed-1', sig }] }, trusted, policy)
   assert.deepEqual(outcome(honest), [true, 'OK'])
-  const slidReceipt = verifyReceipt({ payload: Buffer.from('rest').toString('base64url'), signatures: [{ alg: 'EdDSA', kid: 'ed-1\nX', sig }] }, trusted, policy)
+  const slidReceipt = verifyReceipt({ payload: Buffer.from('rest').toString('base64url'), signatures: [{ alg: 'EdDSA', kid: slidKid, sig }] }, trusted, policy)
   assert.deepEqual(outcome(slidReceipt), [false, 'MALFORMED'])
   for (const kid of ['', 'a'.repeat(65), 'ed 1', 'ed-1\n', 'ed-é1']) assert.equal(run((e) => { e.signatures[0].kid = kid }).reason, 'MALFORMED', JSON.stringify(kid))
 })
