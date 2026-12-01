@@ -31,7 +31,7 @@ export function makeResigner({ bindSet = true, bindPayload = true } = {}) {
 // flags switch one defect on at a time. The default is a correct verifier for the policy { require: ['A', 'C'] }.
 export function makeVerifier(flags = {}) {
   const f = { requireAll: true, refuseUnknown: true, refuseDuplicates: true, strictEncoding: true, bindSet: true, checkKid: true, orderDependent: false, crashOnNull: false, checkPayload: true, skipOptional: false, ...flags }
-  return (native) => {
+  return (native, policy = {}) => {
     if (f.crashOnNull && native.signatures.some((s) => s.sig === null)) throw new Error('boom')
     if (!native || !Array.isArray(native.signatures)) return false
     const decode = (text) => {
@@ -51,6 +51,7 @@ export function makeVerifier(flags = {}) {
     const set = f.bindSet ? setOf(entries) : null
     for (const e of entries) {
       if (!KNOWN.includes(e.alg)) continue
+      if ((policy.distrust ?? []).includes(e.alg)) { try { decode(e.sig) } catch { return false } continue } // trust withdrawn: bound by the signer set, its bytes not looked at, its text still canonical
       if (f.skipOptional && !['A', 'C'].includes(e.alg)) continue // the defect: the signature of an entry that is not required is not looked at
       const kid = f.checkKid ? e.kid : 'key-' + e.alg.toLowerCase() // the defect: the key id of the entry is not looked at, the key follows from the algorithm
       if (!(kid in SECRETS)) return false

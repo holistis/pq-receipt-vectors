@@ -10,13 +10,15 @@
 //                   noops?(native) -> [{ label, native }]                 receipts that mean exactly the same (key order, whitespace)
 //                   payloadEdits?(model) -> [{ label, model }] }          edits that change the meaning of the signed payload
 // Verifier:       verify(native) -> boolean | { accept: boolean, reason?: string }, may be async; a throw or a timeout counts as a crash.
-// Policy:         { require: [alg, ...], duplicates: 'refuse' | 'allow', unknownAlg: 'refuse' | 'allow', strictEncoding: bool, orderIndependent: bool, labelExact: bool }
+// Policy:         { require: [alg, ...], distrust: [alg, ...] (trust withdrawn: a signature of such an entry is not looked at, so attacks on it are only reported), duplicates: 'refuse' | 'allow', unknownAlg: 'refuse' | 'allow', strictEncoding: bool, orderIndependent: bool, labelExact: bool }
 import { performance } from 'node:perf_hooks'
 
-export const DEFAULT_POLICY = { require: [], duplicates: 'refuse', unknownAlg: 'refuse', strictEncoding: true, orderIndependent: true, labelExact: true }
+export const DEFAULT_POLICY = { require: [], distrust: [], duplicates: 'refuse', unknownAlg: 'refuse', strictEncoding: true, orderIndependent: true, labelExact: true }
 
 // Extra fields of an entry (such as the name of the key that made it) are kept, so that a re-signing hook can still tell which key an entry came from.
 const copy = (m) => ({ payload: Buffer.from(m.payload), entries: m.entries.map((e) => ({ ...e, sig: Buffer.from(e.sig) })) })
+// An entry of an algorithm whose trust is withdrawn is bound by the signer set but its signature is neither checked nor counted: attacks on that signature are information, not findings.
+const withdrawn = (c, ...algs) => algs.some((a) => c.policy.distrust.includes(a))
 const flipBit = (buffer, position) => { const b = Buffer.from(buffer); if (b.length) b[Math.min(position, b.length - 1)] ^= 1; return b }
 const positions = (length) => [...new Set([0, Math.floor(length / 2), Math.max(0, length - 1)])]
 
@@ -39,7 +41,7 @@ export const ATTACKS = [
   },
   {
     id: 'relabel-alg', group: 'relabel', says: 'the algorithm label of an entry changed',
-    make: (m) => m.entries.flatMap((e, i) => [...new Set([...m.entries.map((o) => o.alg).filter((a) => a !== e.alg), 'none', 'ZZ-UNKNOWN-0'])].map((alg) => { const x = copy(m); x.entries[i].alg = alg; return { label: `entry ${i}: ${e.alg} written as ${alg}`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((e, i) => [...new Set([...m.entries.map((o) => o.alg).filter((a) => a !== e.alg), 'none', 'ZZ-UNKNOWN-0'])].map((alg) => { const x = copy(m); x.entries[i].alg = alg; return { label: `entry ${i}: ${e.alg} written as ${alg}`, model: x, expect: withdrawn(c, e.alg, alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'label-case', group: 'relabel', says: 'the algorithm label written in other case',
@@ -51,15 +53,15 @@ export const ATTACKS = [
   },
   {
     id: 'flip-bit', group: 'tamper-signature', says: 'one bit of a signature flipped',
-    make: (m) => m.entries.flatMap((e, i) => positions(e.sig.length).map((p) => { const x = copy(m); x.entries[i].sig = flipBit(e.sig, p); return { label: `entry ${i} (${e.alg}): bit in byte ${Math.min(p, e.sig.length - 1)} flipped`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((e, i) => positions(e.sig.length).map((p) => { const x = copy(m); x.entries[i].sig = flipBit(e.sig, p); return { label: `entry ${i} (${e.alg}): bit in byte ${Math.min(p, e.sig.length - 1)} flipped`, model: x, expect: withdrawn(c, e.alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'resize-sig', group: 'tamper-signature', says: 'a signature made shorter, longer or empty',
-    make: (m) => m.entries.flatMap((e, i) => [['one byte shorter', e.sig.subarray(0, Math.max(0, e.sig.length - 1))], ['one byte longer', Buffer.concat([e.sig, Buffer.from([0])])], ['empty', Buffer.alloc(0)]].map(([what, sig]) => { const x = copy(m); x.entries[i].sig = sig; return { label: `entry ${i} (${e.alg}): signature ${what}`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((e, i) => [['one byte shorter', e.sig.subarray(0, Math.max(0, e.sig.length - 1))], ['one byte longer', Buffer.concat([e.sig, Buffer.from([0])])], ['empty', Buffer.alloc(0)]].map(([what, sig]) => { const x = copy(m); x.entries[i].sig = sig; return { label: `entry ${i} (${e.alg}): signature ${what}`, model: x, expect: withdrawn(c, e.alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'swap-sigs', group: 'tamper-signature', says: 'the signatures of two entries exchanged',
-    make: (m) => m.entries.flatMap((a, i) => m.entries.slice(i + 1).map((b, k) => { const j = i + 1 + k; const x = copy(m); x.entries[i].sig = Buffer.from(b.sig); x.entries[j].sig = Buffer.from(a.sig); return { label: `signatures of entries ${i} and ${j} exchanged`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((a, i) => m.entries.slice(i + 1).map((b, k) => { const j = i + 1 + k; const x = copy(m); x.entries[i].sig = Buffer.from(b.sig); x.entries[j].sig = Buffer.from(a.sig); return { label: `signatures of entries ${i} and ${j} exchanged`, model: x, expect: withdrawn(c, a.alg, b.alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'unknown-entry', group: 'unknown-alg', says: 'an extra entry with an algorithm nobody knows',
@@ -81,7 +83,7 @@ export const ATTACKS = [
       const out = []
       const a = copy(m); a.payload = Buffer.from(c.other.payload); out.push({ label: 'payload of the other receipt, entries of this one', model: a, expect: 'reject' })
       const b = copy(m); b.entries = c.other.entries.map((e) => ({ ...e, sig: Buffer.from(e.sig) })); out.push({ label: 'entries of the other receipt, payload of this one', model: b, expect: 'reject' })
-      m.entries.forEach((e, i) => { const o = c.other.entries.find((x) => x.alg === e.alg && x.kid === e.kid); if (!o || o.sig.equals(e.sig)) return; const x = copy(m); x.entries[i].sig = Buffer.from(o.sig); out.push({ label: `entry ${i} (${e.alg}): signature of the other receipt`, model: x, expect: 'reject' }) })
+      m.entries.forEach((e, i) => { const o = c.other.entries.find((x) => x.alg === e.alg && x.kid === e.kid); if (!o || o.sig.equals(e.sig)) return; const x = copy(m); x.entries[i].sig = Buffer.from(o.sig); out.push({ label: `entry ${i} (${e.alg}): signature of the other receipt`, model: x, expect: withdrawn(c, e.alg) ? 'info' : 'reject' }) })
       return out
     },
   },
@@ -122,11 +124,11 @@ export const ATTACKS = [
   },
   {
     id: 'signed-relabel-alg', group: 'policy', signed: true, says: 'the algorithm label of an entry changed and the signature made again by the same key',
-    make: (m) => m.entries.flatMap((e, i) => [...new Set(m.entries.map((o) => o.alg).filter((a) => a !== e.alg))].map((alg) => { const x = copy(m); x.entries[i].alg = alg; return { label: `entry ${i}: key of ${e.alg} signs under the label ${alg}`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((e, i) => [...new Set(m.entries.map((o) => o.alg).filter((a) => a !== e.alg))].map((alg) => { const x = copy(m); x.entries[i].alg = alg; return { label: `entry ${i}: key of ${e.alg} signs under the label ${alg}`, model: x, expect: withdrawn(c, e.alg, alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'signed-relabel-kid', group: 'policy', signed: true, says: 'the key id of an entry changed and the signature made again by the same key',
-    make: (m) => m.entries.flatMap((e, i) => [...new Set(m.entries.map((o) => o.kid).filter((k) => k !== e.kid))].map((kid) => { const x = copy(m); x.entries[i].kid = kid; return { label: `entry ${i}: key ${JSON.stringify(e.kid)} signs under the key id ${JSON.stringify(kid)}`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((e, i) => [...new Set(m.entries.map((o) => o.kid).filter((k) => k !== e.kid))].map((kid) => { const x = copy(m); x.entries[i].kid = kid; return { label: `entry ${i}: key ${JSON.stringify(e.kid)} signs under the key id ${JSON.stringify(kid)}`, model: x, expect: withdrawn(c, e.alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'signed-label-case', group: 'policy', signed: true, says: 'the algorithm label in other case, signed again for that label',
@@ -134,7 +136,7 @@ export const ATTACKS = [
   },
   {
     id: 'forgery', group: 'policy', signed: true, says: 'an entry signed by a key that is not the issuer, written under the key id of the issuer',
-    make: (m, c) => m.entries.flatMap((e, i) => ['attacker', ...(c.siblings && c.siblings(e) ? ['sibling'] : [])].map((who) => { const x = copy(m); x.entries[i].signAs = who; return { label: `entry ${i} (${e.alg}): signed by ${who === 'attacker' ? 'an attacker key' : 'another trusted key of the same algorithm'} under the key id of the issuer`, model: x, expect: 'reject' } })),
+    make: (m, c) => m.entries.flatMap((e, i) => ['attacker', ...(c.siblings && c.siblings(e) ? ['sibling'] : [])].map((who) => { const x = copy(m); x.entries[i].signAs = who; return { label: `entry ${i} (${e.alg}): signed by ${who === 'attacker' ? 'an attacker key' : 'another trusted key of the same algorithm'} under the key id of the issuer`, model: x, expect: withdrawn(c, e.alg) ? 'info' : 'reject' } })),
   },
   {
     id: 'oversize', group: 'size', says: 'a very large payload',
@@ -200,7 +202,7 @@ export async function runBattery(target, opts = {}) {
   if (reports.length === 1) return reports[0]
   const aborted = reports.find((r) => r.aborted)
   if (aborted) return { target: target.name, aborted: aborted.aborted }
-  const rows = reports.flatMap((r) => r.rows.map((x) => ({ ...x, label: `[require ${r.policy.require.join('+')}] ${x.label}` })))
+  const rows = reports.flatMap((r) => r.rows.map((x) => ({ ...x, label: `[require ${r.policy.require.join('+')}${r.policy.distrust.length ? ', withdrawn ' + r.policy.distrust.join('+') : ''}] ${x.label}` })))
   const summary = { rows: 0, ok: 0, critical: 0, functional: 0, crash: 0, info: 0, slow: 0, resign: reports[0].summary.resign, groups: {} }
   for (const r of reports) {
     for (const k of ['rows', 'ok', 'critical', 'functional', 'crash', 'info', 'slow']) summary[k] += r.summary[k]

@@ -79,3 +79,15 @@ test('every attack has an id, a group and a sentence that says what it does, and
   assert.equal(new Set(ids).size, ids.length)
   for (const a of ATTACKS) assert.ok(a.id && a.group && a.says.length > 10 && typeof a.make === 'function', a.id)
 })
+
+test('withdrawn trust: attacks on the signature of a withdrawn entry are information, and nothing else is loosened', async () => {
+  const report = await runBattery(toy({}, { distrust: ['B'] }))
+  assert.equal(findings(report).length, 0, JSON.stringify(findings(report).map((r) => r.label)))
+  assert.ok(report.rows.some((r) => r.group === 'tamper-signature' && r.label.includes('(B)') && r.severity === 'info'), 'the flip of the signature of B is only information')
+  assert.ok(report.rows.some((r) => r.group === 'tamper-signature' && r.label.includes('(A)') && r.severity === 'ok'), 'the flip of the signature of A is still judged')
+  // a verifier that also stops looking at the signature of A, which is required, is found out
+  const lax = toy({}, { distrust: ['B'] }); const real = lax.verify
+  lax.verify = (native, policy) => real(native, { ...policy, distrust: ['A', 'B'] })
+  const laxReport = await runBattery(lax)
+  assert.ok(laxReport.rows.some((r) => r.severity === 'critical' && r.label.includes('(A)')), 'a verifier that lets the signature of a required entry go unchecked is a finding')
+})
