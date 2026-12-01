@@ -50,6 +50,29 @@ test('a wrong policy or trusted set is an error of the caller and never an accep
   for (const bad of [undefined, null, [], 'x', 5]) assert.throws(() => verifyReceipt(good.envelope, bad, good.policy), TypeError)
 })
 
+test('the withdrawal of trust is checked like the rest of the policy: a typo or a contradiction throws, a valid list does not', () => {
+  for (const bad of ['ML-DSA-65', ['ML-DSA-6'], [5], { 0: 'EdDSA' }]) assert.throws(() => verifyReceipt(good.envelope, data.trusted, { require: ['EdDSA'], distrust: bad }), TypeError, JSON.stringify(bad))
+  assert.throws(() => verifyReceipt(good.envelope, data.trusted, { require: ['EdDSA', 'ML-DSA-65'], distrust: ['ML-DSA-65'] }), TypeError)
+  assert.equal(verifyReceipt(good.envelope, data.trusted, { require: ['EdDSA'], distrust: [] }).accept, true)
+  assert.equal(verifyReceipt(good.envelope, data.trusted, { require: ['EdDSA'], distrust: ['ML-DSA-65'] }).accept, true)
+})
+
+test('a distrusted entry is not trusted by being ignored: removing it, adding it or changing its key id breaks the other signatures', () => {
+  const policy = { require: ['EdDSA'], distrust: ['ML-DSA-65'] }
+  assert.equal(verifyReceipt(good.envelope, data.trusted, policy).accept, true)
+  const without = clone(good.envelope); without.signatures.splice(1, 1)
+  assert.equal(verifyReceipt(without, data.trusted, policy).accept, false, 'the EdDSA signature covered the set with both entries')
+  const relabelled = clone(good.envelope); relabelled.signatures[1].kid = 'pq-other'
+  assert.equal(verifyReceipt(relabelled, data.trusted, policy).accept, false)
+})
+
+test('the withdrawal of trust is read from the policy itself, not from the prototype', () => {
+  const policy = { require: ['EdDSA', 'ML-DSA-65'] }
+  const flipped = clone(good.envelope); flipped.signatures[1].sig = flipped.signatures[1].sig.slice(0, -4) + 'AAAA'
+  Object.prototype.distrust = ['ML-DSA-65']
+  try { assert.equal(verifyReceipt(flipped, data.trusted, policy).accept, false, 'a polluted prototype must not withdraw trust in the lattice signature') } finally { delete Object.prototype.distrust }
+})
+
 test('every field is read exactly once, so what is checked is what is used', () => {
   const reads = {}
   const spy = (target, name, value, label) => Object.defineProperty(target, name, { enumerable: true, get() { reads[label] = (reads[label] || 0) + 1; return value } })
@@ -89,6 +112,6 @@ test('the key id has a fixed shape, so the fields of the signing input cannot sl
 test('there are limits on the size of the payload text and of a signature text, checked before any decoding work', () => {
   assert.equal(run((e) => { e.payload = 'A'.repeat(1048580) }).reason, 'MALFORMED')
   assert.equal(run((e) => { e.payload = 'A'.repeat(1048576) }).reason, 'BAD_SIGNATURE', 'exactly at the limit is still read')
-  assert.equal(run((e) => { e.signatures[0].sig = 'A'.repeat(8196) }).reason, 'MALFORMED')
-  assert.equal(run((e) => { e.signatures[0].sig = 'A'.repeat(8192) }).reason, 'BAD_SIGNATURE', 'exactly at the limit is still read')
+  assert.equal(run((e) => { e.signatures[0].sig = 'A'.repeat(16388) }).reason, 'MALFORMED')
+  assert.equal(run((e) => { e.signatures[0].sig = 'A'.repeat(16384) }).reason, 'BAD_SIGNATURE', 'exactly at the limit is still read')
 })

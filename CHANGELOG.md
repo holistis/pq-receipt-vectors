@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+- A hash-based algorithm, SLH-DSA-SHA2-128s, next to the lattice one: a different mathematical foundation, in the spirit of the advice of the Cryptography Incident Review Group, which on 30 November 2026 published an initial assessment of a reported quantum attack on structured lattices that it found far short of compromising the current standards (hybrids of schemes with different foundations, and systems in which one scheme can be replaced quickly; it does not name SLH-DSA). The reference verifier now needs Node 24.8 or newer, the first version with SLH-DSA in node:crypto.
+- The policy can withdraw trust in an algorithm (distrust): its entries stay bound by the signer set but their signatures are neither checked nor counted. 53 vectors (were 40): thirteen new, in the new class agility and in downgrade, tamper and relabel.
+- Planted-fault proof: 43 faults (were 36). The attack battery (battery/, a prototype) attacks a verifier of any format that a small codec can read, and tools/gate.mjs runs the tests, the vectors, the battery, the generator check, the cross-check, the planted-fault proof and a scan for local paths and secrets in one command (--old-node and --bench add more).
+
 ## 0.2.0
 - The signer set is part of what every signature covers (alg:kid of every entry, sorted, joined with commas). One half of a hybrid receipt is refused when it is presented alone, even by a verifier that asks for nothing more than that half. The weakness was reported, with the remedy, on AP2 issue 250 by eltociear, and the first version here had it too. The requirement of the new signature itself still stays with the verifier (METHOD.md). The signing label is now x402-pq-vectors/v1, the policy is called strict-v1 and the file is vectors/receipt-policy-v1.json; the earlier names are gone, not kept beside the new ones.
 - 40 vectors (were 35): one half of a hybrid presented alone (two), signatures made without the signer set, and the two forgeries under the issuer key id, which form a new class, forgery. Every signature in the file is made over the signer set of the receipt it belongs to, except those that a vector plants as wrong.

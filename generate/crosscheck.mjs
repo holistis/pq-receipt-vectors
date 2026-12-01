@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
+import { slh_dsa_sha2_128s } from '@noble/post-quantum/slh-dsa.js'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { verifyReceipt } from '../src/verify.mjs'
@@ -12,8 +13,8 @@ import { verifyReceipt } from '../src/verify.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const data = JSON.parse(fs.readFileSync(path.join(here, '..', 'vectors', 'receipt-policy-v1.json'), 'utf8'))
 const PREFIX = 'x402-pq-vectors/v1'
-const SPKI_LEN = { EdDSA: 44, ES256K: 88, 'ML-DSA-65': 1974 }
-const RAW_LEN = { EdDSA: 32, ES256K: 65, 'ML-DSA-65': 1952 }
+const SPKI_LEN = { EdDSA: 44, ES256K: 88, 'ML-DSA-65': 1974, 'SLH-DSA-SHA2-128s': 50 }
+const RAW_LEN = { EdDSA: 32, ES256K: 65, 'ML-DSA-65': 1952, 'SLH-DSA-SHA2-128s': 32 }
 
 function b64uStrict(text) {
   if (typeof text !== 'string' || !/^[A-Za-z0-9_-]*$/.test(text)) return null
@@ -30,12 +31,15 @@ export function verifyWithNoble(envelope, trusted, policy) {
   const payload = b64uStrict(envelope.payload)
   if (payload === null) return false
   if (!list.every((s) => s && typeof s === 'object' && ['alg', 'kid', 'sig'].every((f) => typeof s[f] === 'string'))) return false
-  if (!list.every((s) => /^[A-Za-z0-9._-]{1,64}$/.test(s.kid) && s.sig.length <= 8192)) return false
-  if (!list.every((s) => s.alg in SPKI_LEN)) return false
+  if (!list.every((s) => /^[A-Za-z0-9._-]{1,64}$/.test(s.kid) && s.sig.length <= 16384)) return false
+  if (!list.every((s) => Object.hasOwn(SPKI_LEN, s.alg))) return false
   if (new Set(list.map((s) => s.alg)).size !== list.length) return false
+  const distrust = policy.distrust ?? []
+  if (distrust.some((a) => policy.require.includes(a))) throw new TypeError('a policy that requires and distrusts the same algorithm')
   if (!policy.require.every((a) => list.some((s) => s.alg === a))) return false
   const signers = list.map((s) => `${s.alg}:${s.kid}`).sort().join(',') // the signer set, which every signature covers
   return list.every((s) => {
+    if (distrust.includes(s.alg)) return b64uStrict(s.sig) !== null // withdrawn: bound by the signer set, its bytes and key id not looked at, its text still canonical
     const key = Object.hasOwn(trusted, s.kid) ? trusted[s.kid] : null
     if (!key || key.alg !== s.alg) return false
     const spki = b64uStrict(key.spki)
@@ -46,6 +50,7 @@ export function verifyWithNoble(envelope, trusted, policy) {
     try {
       if (s.alg === 'EdDSA') return ed25519.verify(sig, message, raw)
       if (s.alg === 'ES256K') return secp256k1.verify(sig, message, raw, { prehash: true })
+      if (s.alg === 'SLH-DSA-SHA2-128s') return slh_dsa_sha2_128s.verify(sig, message, raw)
       return ml_dsa65.verify(sig, message, raw)
     } catch { return false }
   })
@@ -76,7 +81,7 @@ const flipByte = (text) => { const bytes = Buffer.from(text, 'base64url'); if (!
 const MUTATIONS = [
   (e) => { e.payload = flipByte(e.payload) },
   (e) => { const s = pick(e.signatures); s.sig = flipByte(s.sig) },
-  (e) => { const s = pick(e.signatures); s.alg = pick(['EdDSA', 'ES256K', 'ML-DSA-65', 'ML-DSA-87', 'none']) },
+  (e) => { const s = pick(e.signatures); s.alg = pick(['EdDSA', 'ES256K', 'ML-DSA-65', 'SLH-DSA-SHA2-128s', 'ML-DSA-87', 'none']) },
   (e) => { const s = pick(e.signatures); s.kid = pick(['ed-1', 'k1-1', 'pq-1', 'pq-unknown', '']) },
   (e) => { e.signatures.splice(Math.floor(rnd() * e.signatures.length), 1) },
   (e) => { e.signatures.push(clone(pick(e.signatures))) },
@@ -96,7 +101,9 @@ for (let i = 0; i < trials; i++) {
   const e = clone(base.envelope)
   const policy = clone(base.policy)
   for (let n = 1 + Math.floor(rnd() * 3); n > 0 && e.signatures.length; n--) pick(MUTATIONS)(e)
-  if (rnd() < 0.2) policy.require = pick([['EdDSA'], ['ML-DSA-65'], ['ES256K', 'ML-DSA-65'], ['EdDSA', 'ES256K', 'ML-DSA-65']])
+  if (rnd() < 0.2) policy.require = pick([['EdDSA'], ['ML-DSA-65'], ['ES256K', 'ML-DSA-65'], ['EdDSA', 'ES256K', 'ML-DSA-65'], ['EdDSA', 'SLH-DSA-SHA2-128s'], ['ML-DSA-65', 'SLH-DSA-SHA2-128s']])
+  if (rnd() < 0.3) { const left = ['EdDSA', 'ES256K', 'ML-DSA-65', 'SLH-DSA-SHA2-128s'].filter((a) => !policy.require.includes(a)); policy.distrust = [pick(left)] }
+  if (policy.distrust) policy.distrust = policy.distrust.filter((a) => !policy.require.includes(a)) // a policy that requires what it distrusts is a mistake of the caller, not an input
   if (agree(`trial ${i}`, e, policy)) accepted++
 }
 console.log(`fuzz: ${trials} mutated receipts compared, ${accepted} of them accepted by both, total compared ${compared}, disagreements ${disagreements}`)
