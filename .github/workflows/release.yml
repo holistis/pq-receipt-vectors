@@ -14,6 +14,7 @@ on:
 permissions:
   contents: write
   id-token: write
+  checks: read
   attestations: write
 
 jobs:
@@ -26,6 +27,14 @@ jobs:
       - name: The tag must look like a version
         run: |
           [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version tag: ${TAG}"; exit 1; }
+      - name: The commit of the tag must have passed the test check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/${{ github.repository }}/commits/${TAG}" --jq .sha)
+          result=$(gh api "repos/${{ github.repository }}/commits/${sha}/check-runs" --jq '[.check_runs[] | select(.name == "test")] | map(.conclusion) | first')
+          echo "commit ${sha}: check test = ${result}"
+          [ "${result}" = "success" ] || { echo "the test check has not passed on this commit"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}

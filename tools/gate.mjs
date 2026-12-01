@@ -33,16 +33,19 @@ if (fs.existsSync(path.join(root, 'generate', 'node_modules'))) {
 } else results.push({ name: 'generator and cross-check', ok: false, seconds: '0', detail: 'generate/node_modules is missing: run npm ci --ignore-scripts in generate/' })
 run('planted faults are all caught', node, ['tools/mutation-proof.mjs'])
 
-// What must never be in a tracked file or in a message of a commit that is not yet on the main branch.
-const FORBIDDEN = /C:\\|D:\\|Users[\\/]hp|ghp_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{12}|BEGIN [A-Z ]*PRIVATE KEY|Co-Authored-By|Generated with|\bClaude\b/
+// What must never be in a tracked file or in a message of a commit that is not yet on the main branch. Two separate checks: secrets and local paths are a safety matter,
+// tool names are a rule of the maker for this repository (see CONTRIBUTING.md and the provenance section of the README) and can be switched off on their own.
+const SECRETS = /C:\\|D:\\|Users[\\/]hp|ghp_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{12}|BEGIN [A-Z ]*PRIVATE KEY/
+const TOOL_NAMES = /Co-Authored-By|Generated with|\bClaude\b/
 const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter((f) => f && f !== 'tools/gate.mjs' && !f.endsWith('package-lock.json'))
-const hits = tracked.filter((f) => FORBIDDEN.test(fs.readFileSync(path.join(root, f), 'utf8')))
 let base = ''
 try { base = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim() } catch { base = '' }
 const messages = execFileSync('git', ['log', base ? `${base}..HEAD` : 'HEAD', '--format=%an <%ae>%n%B'], { cwd: root, encoding: 'utf8' })
-const badMessages = FORBIDDEN.test(messages)
-results.push({ name: 'no paths, tokens or tool names in files and new commit messages', ok: hits.length === 0 && !badMessages, seconds: '0', detail: [...hits.map((h) => `file ${h}`), badMessages ? 'a commit message' : ''].filter(Boolean).join(', ') })
-
+for (const [name, pattern] of [['no local paths or tokens in files and new commit messages', SECRETS], ['no tool names in files and new commit messages (a rule of the maker)', TOOL_NAMES]]) {
+  const hits = tracked.filter((f) => pattern.test(fs.readFileSync(path.join(root, f), 'utf8')))
+  const badMessages = pattern.test(messages)
+  results.push({ name, ok: hits.length === 0 && !badMessages, seconds: '0', detail: [...hits.map((h) => `file ${h}`), badMessages ? 'a commit message' : ''].filter(Boolean).join(', ') })
+}
 if (oldNode) {
   const v = execFileSync(oldNode, ['--version'], { encoding: 'utf8' }).trim()
   run(`tests on ${v}`, oldNode, ['--test', ...testFiles])

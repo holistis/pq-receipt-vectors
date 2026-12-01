@@ -175,9 +175,12 @@ async function runOne(target, policy, { timeoutMs = 15000 } = {}) {
   let resignWorks = false
   if (target.resign) resignWorks = (await call(target.verify, target.resign(copy(model)), timeoutMs, policy)).got === 'accept'
   const rows = []
+  const coverage = []
   for (const attack of ATTACKS) {
-    if (attack.signed && !resignWorks) continue
-    for (const v of attack.make(model, ctx) ?? []) {
+    if (attack.signed && !resignWorks) { coverage.push({ attack: attack.id, group: attack.group, status: 'skipped', variants: 0, why: 'no working signing hook' }); continue }
+    const variants = attack.make(model, ctx) ?? []
+    coverage.push({ attack: attack.id, group: attack.group, status: variants.length ? 'executed' : 'unsupported', variants: variants.length, why: variants.length ? '' : 'the codec or the target supplies nothing for this attack, or the receipt has too few entries' })
+    for (const v of variants) {
       const receipt = v.native ?? (attack.signed ? target.resign(v.model) : target.codec.encode(v.model))
       const r = await call(target.verify, receipt, timeoutMs, policy)
       const slow = v.slowAfterMs && r.ms > v.slowAfterMs
@@ -190,6 +193,8 @@ async function runOne(target, policy, { timeoutMs = 15000 } = {}) {
     const g = (summary.groups[r.group] ??= { rows: 0, ok: 0, critical: 0, functional: 0, crash: 0, info: 0 })
     g.rows++; g[r.severity]++
   }
+  summary.coverage = coverage
+  summary.complete = coverage.every((c) => c.status === 'executed')
   return { target: target.name, policy, rows, summary }
 }
 
@@ -208,6 +213,15 @@ export async function runBattery(target, opts = {}) {
     for (const k of ['rows', 'ok', 'critical', 'functional', 'crash', 'info', 'slow']) summary[k] += r.summary[k]
     for (const [g, v] of Object.entries(r.summary.groups)) { const t = (summary.groups[g] ??= { rows: 0, ok: 0, critical: 0, functional: 0, crash: 0, info: 0 }); for (const k of Object.keys(t)) t[k] += v[k] }
   }
+  const merged = new Map()
+  for (const r of reports) for (const c of r.summary.coverage) {
+    const m = merged.get(c.attack) ?? { ...c, variants: 0 }
+    m.variants += c.variants
+    if (c.status === 'executed') { m.status = 'executed'; m.why = '' } else if (m.status !== 'executed') m.status = c.status
+    merged.set(c.attack, m)
+  }
+  summary.coverage = [...merged.values()]
+  summary.complete = summary.coverage.every((c) => c.status === 'executed')
   return { target: target.name, policy: reports.map((r) => r.policy), rows, summary }
 }
 
@@ -218,6 +232,8 @@ export function renderMarkdown(report) {
   const s = report.summary
   const lines = [`# Attack battery: ${report.target}`, '', `Declared policy: ${JSON.stringify(report.policy)}`, `Signing hook (attacks on the policy layer): ${s.resign}`, '', `${s.rows} attacks. As expected: ${s.ok}. Accepted but should be refused (critical): ${s.critical}. Refused but should be accepted (functional): ${s.functional}. Crashed: ${s.crash}. Informative only: ${s.info}. Slow: ${s.slow}.`, '', '| group | attacks | as expected | critical | functional | crash | informative |', '|---|---|---|---|---|---|---|']
   for (const [name, g] of Object.entries(s.groups)) lines.push(`| ${name} | ${g.rows} | ${g.ok} | ${g.critical} | ${g.functional} | ${g.crash} | ${g.info} |`)
+  lines.push('', `## Coverage (${s.complete ? 'complete' : 'NOT complete'})`, '', '| attack | group | status | variants |', '|---|---|---|---|')
+  for (const c of s.coverage) lines.push(`| ${c.attack} | ${c.group} | ${c.status}${c.why ? ' (' + c.why + ')' : ''} | ${c.variants} |`)
   const found = findings(report)
   lines.push('', found.length ? '## Findings' : '## Findings\n\nNone.')
   for (const r of found) lines.push(`- ${r.severity}${r.slow ? ' (slow, ' + r.ms + ' ms)' : ''}: ${r.group}, ${r.label}: expected ${r.expect}, got ${r.got}${r.error ? ' (' + r.error + ')' : ''}`)

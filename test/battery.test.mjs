@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { runBattery, findings, ATTACKS, renderMarkdown } from '../battery/core.mjs'
 import { codec } from '../battery/codec-envelope.mjs'
@@ -90,4 +92,26 @@ test('withdrawn trust: attacks on the signature of a withdrawn entry are informa
   lax.verify = (native, policy) => real(native, { ...policy, distrust: ['A', 'B'] })
   const laxReport = await runBattery(lax)
   assert.ok(laxReport.rows.some((r) => r.severity === 'critical' && r.label.includes('(A)')), 'a verifier that lets the signature of a required entry go unchecked is a finding')
+})
+
+test('the report says which attacks ran, which were skipped and which are unsupported, and only a run with nothing left out is complete', async () => {
+  const complete = await runBattery(toy({}))
+  assert.equal(complete.summary.complete, true)
+  assert.ok(renderMarkdown(complete).includes('## Coverage (complete)'))
+  const noHook = toy({}); delete noHook.resign
+  const partial = await runBattery(noHook)
+  assert.equal(partial.summary.complete, false)
+  assert.ok(partial.summary.coverage.some((c) => c.status === 'skipped' && c.group === 'policy'))
+  assert.ok(renderMarkdown(partial).includes('NOT complete') && renderMarkdown(partial).includes('skipped'))
+  const noEncoding = toy({}); noEncoding.codec = { ...codec, encodingVariants: undefined, payloadEncodingVariants: undefined }
+  assert.ok((await runBattery(noEncoding)).summary.coverage.some((c) => c.attack === 'encoding' && c.status === 'unsupported'))
+  assert.equal((await runBattery(await makeOurs())).summary.complete, true)
+})
+
+test('a verifier that hangs is stopped by the runner and reported, it does not hang the battery', { skip: process.env.PQ_FAST ? 'left out of the planted-fault runs: it does not depend on the verifier' : false }, () => {
+  const started = Date.now()
+  const r = spawnSync(process.execPath, ['battery/run.mjs', '--target', fileURLToPath(new URL('./hang-target.mjs', import.meta.url)), '--timeout', '2'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', timeout: 30000 })
+  assert.equal(r.status, 3)
+  assert.ok(r.stdout.includes('did not finish') && r.stdout.includes('a finding'))
+  assert.ok(Date.now() - started < 20000)
 })
