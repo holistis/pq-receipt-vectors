@@ -25,8 +25,8 @@ test('METHOD.md names every reason code, every vector class and every algorithm 
 })
 
 test('the Node version in the documents is the one package.json and the workflow ask for', () => {
-  assert.equal(pkg.engines.node, '>=24.6.0')
-  assert.ok(read('README.md').includes('Node 24.6 or newer') && read('METHOD.md').includes('Node 24.6 or newer'))
+  assert.equal(pkg.engines.node, '>=24.8.0')
+  assert.ok(read('README.md').includes('Node 24.8 or newer') && read('METHOD.md').includes('Node 24.8 or newer'))
   assert.ok(read('.github/workflows/test.yml').includes("node-version: '24'"))
 })
 

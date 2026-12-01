@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { slh_dsa_sha2_128s } from '@noble/post-quantum/slh-dsa.js'
 import { SIGNING_PREFIX } from '../src/verify.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -16,12 +17,15 @@ const OUT = path.join(here, '..', 'vectors', 'receipt-policy-v1.json')
 const b64 = (bytes) => Buffer.from(bytes).toString('base64url')
 const seedOf = (label) => new Uint8Array(crypto.createHash('sha256').update(`pq-receipt-vectors/test-key/${label}`).digest())
 const enc = new TextEncoder()
+// SLH-DSA wants a 48 byte seed: two hashes of the label, cut to length.
+const seed48Of = (label) => new Uint8Array(Buffer.concat([crypto.createHash('sha256').update(`pq-receipt-vectors/test-key/${label}/a`).digest(), crypto.createHash('sha256').update(`pq-receipt-vectors/test-key/${label}/b`).digest().subarray(0, 16)]))
 
 // Test keys. Anyone can derive the private parts from the label (sha256 of "pq-receipt-vectors/test-key/<label>"): they protect nothing.
-const SPKI_PREFIX = { EdDSA: '302a300506032b6570032100', ES256K: '3056301006072a8648ce3d020106052b8104000a034200', 'ML-DSA-65': '308207b2300b0609608648016503040312038207a100' }
+const SPKI_PREFIX = { EdDSA: '302a300506032b6570032100', ES256K: '3056301006072a8648ce3d020106052b8104000a034200', 'ML-DSA-65': '308207b2300b0609608648016503040312038207a100', 'SLH-DSA-SHA2-128s': '3030300b0609608648016503040314032100' }
 const KEYS = {
   'ed-1': { alg: 'EdDSA', seed: seedOf('ed-1') },
   'ed-2': { alg: 'EdDSA', seed: seedOf('ed-2') },
+  'slh-1': { alg: 'SLH-DSA-SHA2-128s', seed: seed48Of('slh-1') },
   'k1-1': { alg: 'ES256K', seed: seedOf('k1-1') },
   'pq-1': { alg: 'ML-DSA-65', seed: seedOf('pq-1') },
   'pq-unknown': { alg: 'ML-DSA-65', seed: seedOf('pq-unknown') },
@@ -33,14 +37,16 @@ for (const k of Object.values(KEYS)) {
   if (k.alg === 'EdDSA') k.raw = ed25519.getPublicKey(k.seed)
   if (k.alg === 'ES256K') k.raw = secp256k1.getPublicKey(k.seed, false)
   if (k.alg === 'ML-DSA-65') { const pair = ml_dsa65.keygen(k.seed); k.raw = pair.publicKey; k.secret = pair.secretKey }
+  if (k.alg === 'SLH-DSA-SHA2-128s') { const pair = slh_dsa_sha2_128s.keygen(k.seed); k.raw = pair.publicKey; k.secret = pair.secretKey }
   k.spki = b64(Buffer.concat([Buffer.from(SPKI_PREFIX[k.alg], 'hex'), Buffer.from(k.raw)]))
 }
-const trusted = Object.fromEntries(['ed-1', 'ed-2', 'k1-1', 'pq-1'].map((kid) => [kid, { alg: KEYS[kid].alg, spki: KEYS[kid].spki }]))
+const trusted = Object.fromEntries(['ed-1', 'ed-2', 'k1-1', 'pq-1', 'slh-1'].map((kid) => [kid, { alg: KEYS[kid].alg, spki: KEYS[kid].spki }]))
 
 function sign(key, message, { context } = {}) {
   const k = KEYS[key]
   if (k.alg === 'EdDSA') return ed25519.sign(message, k.seed)
   if (k.alg === 'ES256K') return secp256k1.sign(message, k.seed, { prehash: true })
+  if (k.alg === 'SLH-DSA-SHA2-128s') return slh_dsa_sha2_128s.sign(message, k.secret, { extraEntropy: false })
   return ml_dsa65.sign(message, k.secret, { extraEntropy: false, ...(context ? { context: enc.encode(context) } : {}) })
 }
 
@@ -81,7 +87,7 @@ const standardAlphabet = (text) => {
 const env = (payload, signatures) => ({ payload: b64(payload), signatures })
 const DUAL = ['EdDSA', 'ML-DSA-65']
 const DUAL_K1 = ['ES256K', 'ML-DSA-65']
-const v = (id, cls, description, require, envelope, accept, reason) => ({ id, class: cls, description, policy: { require }, envelope, expect: { accept, reason } })
+const v = (id, cls, description, require, envelope, accept, reason, distrust) => ({ id, class: cls, description, policy: distrust ? { require, distrust } : { require }, envelope, expect: { accept, reason } })
 
 // Each group is signed over its own signer set, so a signature belongs to the receipt it was made for.
 const [ed, pq] = signed([K('ed-1'), K('pq-1')]) // the hybrid receipt: EdDSA and ML-DSA-65
@@ -89,6 +95,9 @@ const [k1h, pqk] = signed([K('k1-1'), K('pq-1')]) // the hybrid receipt with ES2
 const [ed3, k13, pq3] = signed([K('ed-1'), K('k1-1'), K('pq-1')]) // three signatures
 const [edAlone] = signed([K('ed-1')]) // a genuine classical-only receipt
 const [pqAlone] = signed([K('pq-1')]) // a genuine post-quantum-only receipt
+const [edT, pqT, slhT] = signed([K('ed-1'), K('pq-1'), K('slh-1')]) // three families: classical, lattice, hash-based
+const [edS, slhS] = signed([K('ed-1'), K('slh-1')]) // classical and hash-based only
+const CL_LAT = DUAL, CL_HASH = ['EdDSA', 'SLH-DSA-SHA2-128s'], LAT_HASH = ['ML-DSA-65', 'SLH-DSA-SHA2-128s']
 const vectors = [
   v('accept-dual-eddsa-mldsa65', 'accept', 'EdDSA and ML-DSA-65 both present and valid, policy requires both', DUAL, env(P1, [ed, pq]), true, 'OK'),
   v('accept-dual-es256k-mldsa65', 'accept', 'ES256K and ML-DSA-65 both present and valid, policy requires both', DUAL_K1, env(P1, [k1h, pqk]), true, 'OK'),
@@ -130,14 +139,28 @@ const vectors = [
   v('reject-noncanonical-payload-trailing-bits', 'malformed', 'The payload text decodes to the signed bytes but its last character carries spare bits that encoding would not produce', DUAL, { payload: nonCanonical(b64(P1)), signatures: [ed, pq] }, false, 'MALFORMED'),
   v('reject-standard-alphabet-in-payload', 'malformed', 'The payload text uses plus and slash instead of minus and underscore and decodes to the signed bytes in a lenient decoder', DUAL, { payload: standardAlphabet(b64(P3)), signatures: signed([K('ed-1'), K('pq-1')], P3) }, false, 'MALFORMED'),
   v('reject-base64-standard-alphabet', 'malformed', 'The payload text contains a character that is not in the base64url alphabet (a plus sign)', DUAL, { payload: Buffer.from(P1).toString('base64').replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/') + '+', signatures: [ed, pq] }, false, 'MALFORMED'),
+  // Agility: a lattice signature next to a classical one is what ML-DSA-65 stands for, and the advice of the Cryptography Incident Review Group of 30 November 2026 (cirg.org/statements/1) is to
+  // combine schemes of different mathematical foundations and to be able to replace one quickly. These vectors show a hash-based third family, and the withdrawal of trust in one.
+  v('accept-three-families-under-classical-and-lattice', 'agility', 'EdDSA, ML-DSA-65 and SLH-DSA all valid, the policy asks for the classical and the lattice signature: the hash-based one is a valid extra', CL_LAT, env(P1, [edT, pqT, slhT]), true, 'OK'),
+  v('accept-three-families-under-classical-and-hash', 'agility', 'The same receipt under a policy that asks for the classical and the hash-based signature', CL_HASH, env(P1, [edT, pqT, slhT]), true, 'OK'),
+  v('accept-three-families-under-lattice-and-hash', 'agility', 'The same receipt under a policy that asks for the lattice and the hash-based signature, with no classical one required', LAT_HASH, env(P1, [edT, pqT, slhT]), true, 'OK'),
+  v('accept-classical-and-hash-only-receipt', 'agility', 'A receipt that was made with a classical and a hash-based signature only, under the policy that asks for exactly those', CL_HASH, env(P1, [edS, slhS]), true, 'OK'),
+  v('accept-lattice-withdrawn-its-signature-is-valid', 'agility', 'Trust in ML-DSA-65 is withdrawn: its entry is still in the receipt and its signature is valid, the policy asks for the classical and the hash-based signature', CL_HASH, env(P1, [edT, pqT, slhT]), true, 'OK', ['ML-DSA-65']),
+  v('accept-lattice-withdrawn-its-signature-is-garbage', 'agility', 'Trust in ML-DSA-65 is withdrawn and its signature is broken: it is not looked at, because it is bound by the signer set but not counted', CL_HASH, env(P1, [edT, flipped(pqT, 10), slhT]), true, 'OK', ['ML-DSA-65']),
+  v('reject-lattice-cannot-stand-in-for-hash-when-withdrawn', 'agility', 'Trust in ML-DSA-65 is withdrawn and the policy asks for a hash-based signature: a receipt with a valid lattice signature and no hash-based one is refused', CL_HASH, env(P1, signed([K('ed-1'), K('pq-1')])), false, 'MISSING_REQUIRED_ALG', ['ML-DSA-65']),
+  v('reject-bad-classical-signature-while-lattice-is-withdrawn', 'agility', 'Trust in ML-DSA-65 is withdrawn: that does not loosen anything else, a broken EdDSA signature is still refused', CL_HASH, env(P1, [flipped(edT, 3), pqT, slhT]), false, 'BAD_SIGNATURE', ['ML-DSA-65']),
+  v('reject-hash-required-but-receipt-has-none', 'downgrade', 'Policy asks for the classical and the hash-based signature, the receipt carries a classical and a lattice signature only', CL_HASH, env(P1, signed([K('ed-1'), K('pq-1')])), false, 'MISSING_REQUIRED_ALG'),
+  v('reject-hash-signature-flipped-bit', 'tamper', 'EdDSA valid, one bit of the SLH-DSA signature flipped', CL_HASH, env(P1, [edS, flipped(slhS, 20)]), false, 'BAD_SIGNATURE'),
+  v('reject-hash-signature-truncated', 'tamper', 'The SLH-DSA signature is one byte short', CL_HASH, env(P1, [edS, { ...slhS, sig: b64(Buffer.from(slhS.sig, 'base64url').subarray(0, -1)) }]), false, 'BAD_SIGNATURE'),
+  v('reject-hash-signature-relabelled-as-lattice', 'relabel', 'An SLH-DSA signature made under the label ML-DSA-65 and the key id of the lattice key', CL_LAT, env(P1, signed([K('ed-1'), K('slh-1', { alg: 'ML-DSA-65', kid: 'pq-1' })])), false, 'BAD_SIGNATURE'),
 ]
 
 const file = {
   format: 'pq-receipt-vectors',
-  version: '0.2.0',
+  version: '0.3.0',
   policy: 'strict-v1 (see METHOD.md)',
   signingPrefix: SIGNING_PREFIX,
-  knownAlgs: ['EdDSA', 'ES256K', 'ML-DSA-65'],
+  knownAlgs: ['EdDSA', 'ES256K', 'ML-DSA-65', 'SLH-DSA-SHA2-128s'],
   testKeys: 'derivable from the labels: seed = sha256("pq-receipt-vectors/test-key/" + label); the keys protect nothing',
   trusted,
   vectors,

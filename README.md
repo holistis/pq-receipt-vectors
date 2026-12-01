@@ -2,7 +2,7 @@
 
 Test vectors for signed payment receipts that carry a classical signature and a post-quantum signature. Each vector says what a verifier must accept and what it must refuse, with the refusals that matter for a move to new signatures: a receipt with the new signature stripped, with only the old one, with an algorithm the verifier does not know, with a signature relabelled, or with one valid and one broken signature.
 
-40 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.2.0.
+52 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.0.
 
 ## Who made it
 Made by holistis (github.com/holistis). The same maker runs tokenizen (api.tokenizen.nl), an x402 service that issues EIP-712 receipts, and publishes agent-receipt-verify and x402-receipt-matrix. None of them signs with a post-quantum algorithm and none is needed for these vectors. The maker has no post-quantum format to sell, and a reader who weighs neutrality should still know about the rest.
@@ -14,7 +14,7 @@ Several proposals add post-quantum signatures to x402 payments or receipts. Wher
 - Not a standard and not endorsed by the x402 Foundation or anyone else. The policy (called strict-v1 in METHOD.md) is one reasonable policy, written so that downgrade becomes testable. Another policy can be valid; it just has to say what it does. Some of its rules are choices and not security requirements: METHOD.md lists them.
 - Not a test of any project's real receipt format. To use the vectors with your format, map your envelope onto this one in a test harness and say so.
 - Not a test of the algorithms. NIST publishes known answers for ML-DSA, SLH-DSA and ML-KEM, and Project Wycheproof has vectors for ML-DSA and ML-KEM. Use those for the algorithms.
-- Covers only EdDSA (Ed25519), ES256K (ECDSA over secp256k1 with SHA-256) and ML-DSA-65, in their pure form. Not covered yet: SLH-DSA, other ML-DSA sizes, HashML-DSA, composite signature encodings, key rotation, and long-term validity (timestamps and anchoring).
+- Covers only EdDSA (Ed25519), ES256K (ECDSA over secp256k1 with SHA-256), ML-DSA-65 and SLH-DSA-SHA2-128s, in their pure form. Not covered yet: other ML-DSA and SLH-DSA sizes, HashML-DSA, composite signature encodings, key rotation, and long-term validity (timestamps and anchoring).
 - Not strict about signature malleability. Two inputs on which verifiers are known to differ (the other value of s in an ECDSA signature, and small-order Ed25519 keys) are left undecided and are named in METHOD.md.
 
 ## Related work
@@ -30,18 +30,18 @@ For a verifier that is not this one. The vectors are fixed inputs for one envelo
 
 ## Use it
 ```
-node --test test/*.test.mjs        # the vectors and the extra tests against the reference verifier (Node 24.6 or newer: needs ML-DSA in node:crypto)
+node --test test/*.test.mjs        # the vectors and the extra tests against the reference verifier (Node 24.8 or newer: needs ML-DSA and SLH-DSA in node:crypto)
 node tools/verdict-only.mjs        # only accept or reject per vector, the way a verifier of your own is held to them
-node tools/mutation-proof.mjs      # plant 36 faults in a copy of the reference verifier, every one must turn the tests red
+node tools/mutation-proof.mjs      # plant 41 faults in a copy of the reference verifier, every one must turn the tests red
 cd generate && npm ci --ignore-scripts && node make-vectors.mjs --check && node crosscheck.mjs
 ```
 To hold your own verifier against the vectors: for every entry in vectors/receipt-policy-v1.json, apply the entry's policy to its envelope with the trusted keys of the file, and compare accept or reject with `expect.accept`. The reason code is informative: a verifier that refuses for another reason on the same input still passes.
 
 ## How much to trust the vectors
 - The vectors are generated deterministically from fixed test keys (generate/make-vectors.mjs) with one implementation (noble, pure JavaScript).
-- They are checked with a different implementation, the reference verifier in src/verify.mjs, which goes through OpenSSL by way of Node. All 40 agree with the documented result.
+- They are checked with a different implementation, the reference verifier in src/verify.mjs, which goes through OpenSSL by way of Node. All 52 agree with the documented result.
 - A second verifier written separately in noble and the OpenSSL verifier were also compared on 3000 randomly damaged receipts: no disagreement (generate/crosscheck.mjs; the random generator is seeded). The damage mostly hits text and signature bytes, so this compares the cryptography and the encoding rules more than the edges of the policy. On the two inputs named above the two verifiers do differ, and crosscheck.mjs checks that they still do, so a change in a library shows up.
-- The tests plant faults in a copy of the reference verifier to show that the vectors catch them (tools/mutation-proof.mjs). Of the 36 faults, the run reports how many change an accept or reject verdict on some vector and how many are caught only by a reason code or by a unit test of this repository. A verifier written elsewhere is held to the verdicts only.
+- The tests plant faults in a copy of the reference verifier to show that the vectors catch them (tools/mutation-proof.mjs). Of the 41 faults, the run reports how many change an accept or reject verdict on some vector and how many are caught only by a reason code or by a unit test of this repository. A verifier written elsewhere is held to the verdicts only.
 - The vectors, the reference verifier and the second verifier were written by the same author from the same reading of the policy. They show that two pieces of code do the same thing, not that the policy is the right one.
 A third implementation, a different policy reading, or a vector you think is wrong: open an issue.
 
