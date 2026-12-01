@@ -17,6 +17,14 @@ Several proposals add post-quantum signatures to x402 payments or receipts. Wher
 - Covers only EdDSA (Ed25519), ES256K (ECDSA over secp256k1 with SHA-256) and ML-DSA-65, in their pure form. Not covered yet: SLH-DSA, other ML-DSA sizes, HashML-DSA, composite signature encodings, key rotation, and long-term validity (timestamps and anchoring).
 - Not strict about signature malleability. Two inputs on which verifiers are known to differ (the other value of s in an ECDSA signature, and small-order Ed25519 keys) are left undecided and are named in METHOD.md.
 
+## Related work
+Other public sets cover the same ground for other formats and are worth reading next to this one:
+- eltociear/pqam: signed spending mandates for agents with ML-DSA, hybrid where every key must verify and each signature is bound to the whole signer set. Its README lists conformance vectors for signatures, policy and admission.
+- chopmob-cloud/ap2-pq-conformance: cross-scheme conformance fixtures for AP2 payment mandates (AlgoVoi and PQSafe), whose v1 signed input contains the object type and the required signer set.
+- PQSafe/ap2-pq-test-vectors: 78 test vectors for an AP2 profile with ECDSA P-256 and ML-DSA-65.
+
+The hybrid separation weakness (a verifier that is handed only one half accepts it) was reported on AP2 issue 250 by eltociear. strict-v0 does not put the signer set into what is signed: the policy lives in the verifier. That is a known limit of this version and the first thing a next version should change.
+
 ## Use it
 ```
 node --test test/*.test.mjs        # the vectors and the extra tests against the reference verifier (Node 24.6 or newer: needs ML-DSA in node:crypto)

@@ -18,7 +18,7 @@ The order of the steps decides which reason code a verifier reports when several
 
 ## Why this policy
 It makes downgrade testable: a receipt that keeps only the classical signature is refused when the policy asks for both. Other policies are legitimate, for example one that accepts a classical signature until a date. Such a verifier cannot pass the downgrade vectors, and that is the point of naming the policy: it has to say what it does.
-The policy lives in the verifier, not in the receipt. Nothing signed says that both signatures were meant, so a verifier with a looser policy never notices that the new signature was stripped. A format that wants to carry the intention itself has to sign the list of algorithms, or use a composite signature.
+The policy lives in the verifier, not in the receipt. Nothing signed says that both signatures were meant, so a verifier with a looser policy never notices that the new signature was stripped. A format that wants to carry the intention itself has to sign the list of algorithms, or use a composite signature. Two public AP2 efforts sign the signer set (see Related work in the README); strict-v0 does not.
 
 ## Where the policy is a choice and not a security requirement
 - Unknown algorithms are refused, not skipped. Many verifiers of signed JSON skip an entry they do not understand. Refusing closes the way to an algorithm swap, and it also means that every deployed verifier breaks the day someone adds an algorithm to a receipt. Both are a price.
