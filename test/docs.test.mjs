@@ -98,3 +98,10 @@ test('the policy for reports and for contributions exists and says what is kept 
   assert.ok(read('CONTRIBUTING.md').includes('vectors/ids.json') && read('CONTRIBUTING.md').includes('tools/gate.mjs'))
   for (const f of ['.github/ISSUE_TEMPLATE/wrong-vector.md', '.github/ISSUE_TEMPLATE/outside-run.md', '.github/dependabot.yml']) assert.ok(fs.existsSync(new URL('../' + f, import.meta.url)), f)
 })
+
+test('the exhaustive comparison is described with the number that the script enforces', () => {
+  const script = read('generate/exhaustive.mjs')
+  assert.ok(script.includes('3375') && read('README.md').includes('3375 cases'))
+  assert.equal(5 ** 3 * 3 ** 3, 3375)
+  assert.ok(read('README.md').includes('generate/exhaustive.mjs') && fs.existsSync(new URL('../generate/exhaustive-bench.mjs', import.meta.url)))
+})

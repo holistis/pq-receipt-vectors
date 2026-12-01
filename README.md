@@ -2,7 +2,7 @@
 
 Test vectors for signed payment receipts that carry a classical signature and a post-quantum signature. Each vector says what a verifier must accept and what it must refuse, with the refusals that matter for a move to new signatures: a receipt with the new signature stripped, with only the old one, with an algorithm the verifier does not know, with a signature relabelled, or with one valid and one broken signature.
 
-53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.2.
+53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.3.
 
 ## Who made it
 Made by holistis (github.com/holistis). The same maker runs tokenizen (api.tokenizen.nl), an x402 service that issues EIP-712 receipts, and publishes agent-receipt-verify and x402-receipt-matrix. None of them signs with a post-quantum algorithm and none is needed for these vectors. The maker has no post-quantum format to sell, and a reader who weighs neutrality should still know about the rest.
@@ -56,6 +56,7 @@ A run shows that the checks pass, not that the work is right. docs/TRACK-RECORD.
 - They are checked with a different implementation, the reference verifier in src/verify.mjs, which goes through OpenSSL by way of Node. All 53 agree with the documented result.
 - A second verifier written separately in noble and the OpenSSL verifier were also compared on 3000 randomly damaged receipts: no disagreement (generate/crosscheck.mjs; the random generator is seeded). The damage mostly hits text and signature bytes, so this compares the cryptography and the encoding rules more than the edges of the policy. On the two inputs named above the two verifiers do differ, and crosscheck.mjs checks that they still do, so a change in a library shows up.
 - The tests plant faults in a copy of the reference verifier to show that the vectors catch them (tools/mutation-proof.mjs). Of the 43 faults, the run reports how many change an accept or reject verdict on some vector and how many are caught only by a reason code or by a unit test of this repository. A verifier written elsewhere is held to the verdicts only.
+- Every combination inside fixed bounds was compared with an oracle written from METHOD.md that shares no code with the verifier (generate/exhaustive.mjs): for three algorithms, one entry each in one of five states (absent, valid, bad, untrusted, empty), under every assignment of required, distrusted or free to the algorithms, 3375 cases, with no difference in accept or refuse and none in the reason. The comparison is itself tested: a verifier that accepts everything and one that refuses everything must both be found out. Its bounds are narrow (no duplicates, no encoding, no other algorithms): on its own it notices 15 of the planted faults, the logic of presence, validity, trust and the withdrawal of trust, and leaves the rest to the vectors and the battery.
 - The vectors, the reference verifier and the second verifier were written by the same author from the same reading of the policy. They show that two pieces of code do the same thing, not that the policy is the right one.
 A third implementation, a different policy reading, or a vector you think is wrong: open an issue.
 
@@ -72,6 +73,8 @@ A third implementation, a different policy reading, or a vector you think is wro
 | vectors/ids.json | every vector id that has been published since 0.3.1, which is never reused |
 | docs/TRACK-RECORD.md | what was found in the work by the maker's own readers, and what was done about it |
 | docs/OUTSIDE-RUNS.md | runs by people outside the project, with their agreement |
+| generate/exhaustive.mjs | every combination inside the bounds, compared with an oracle written from METHOD.md |
+| generate/exhaustive-bench.mjs | which planted faults the exhaustive comparison notices |
 | tools/gate.mjs | one command: the tests, the vectors, the battery, the generator check, the cross-check, the planted-fault proof and a scan for local paths and secrets (--old-node and --bench add more) |
 | tools/battery-bench.mjs | which of the planted faults are noticed by the tests, by the vectors and by the battery |
 | tools/verdict-only.mjs | runs the vectors and compares accept or reject only |

@@ -27,3 +27,4 @@ jobs:
           npm ci --ignore-scripts
           node make-vectors.mjs --check
           node crosscheck.mjs 3000
+          node exhaustive.mjs
