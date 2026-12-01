@@ -5,7 +5,7 @@ import fs from 'node:fs'
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const data = JSON.parse(read('vectors/receipt-policy-v1.json'))
 const pkg = JSON.parse(read('package.json'))
-const docs = ['README.md', 'METHOD.md', 'CHANGELOG.md']
+const docs = ['README.md', 'METHOD.md', 'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md']
 
 test('the numbers in the README are the ones of the files: vectors, planted faults, random trials', () => {
   assert.ok(read('README.md').includes(`${data.vectors.length} vectors`))
@@ -80,4 +80,21 @@ test('the track record names only versions that exist in the changelog, and list
   for (const v of versions) assert.ok(read('CHANGELOG.md').includes('## ' + v), v)
   assert.ok(record.includes('OUTSIDE-RUNS.md') && fs.existsSync(new URL('../docs/OUTSIDE-RUNS.md', import.meta.url)))
   assert.equal(/[–—]|[*][*]/.test(record + read('docs/OUTSIDE-RUNS.md')), false, 'no em dash, en dash or double asterisks')
+})
+
+test('a vector id that has been published is never reused or lost: every one is still there, or retired with a reason', () => {
+  const ids = JSON.parse(read('vectors/ids.json'))
+  const now = new Set(data.vectors.map((v) => v.id))
+  const retired = new Map(ids.retired.map((r) => [r.id, r.reason]))
+  for (const id of ids.published) {
+    if (retired.has(id)) assert.ok(retired.get(id).length > 20 && !now.has(id), `${id} is retired, so it must have a reason and must not be used again`)
+    else assert.ok(now.has(id), `${id} was published and is gone without being retired`)
+  }
+  assert.equal(new Set(ids.published).size, ids.published.length)
+})
+
+test('the policy for reports and for contributions exists and says what is kept stable', () => {
+  assert.ok(read('SECURITY.md').includes('wrong vector') && read('SECURITY.md').includes('not a certification'))
+  assert.ok(read('CONTRIBUTING.md').includes('vectors/ids.json') && read('CONTRIBUTING.md').includes('tools/gate.mjs'))
+  for (const f of ['.github/ISSUE_TEMPLATE/wrong-vector.md', '.github/ISSUE_TEMPLATE/outside-run.md', '.github/dependabot.yml']) assert.ok(fs.existsSync(new URL('../' + f, import.meta.url)), f)
 })

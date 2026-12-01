@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2
+- A security and reporting policy (SECURITY.md), contribution rules that say what is kept stable (CONTRIBUTING.md), issue templates for a wrong vector and for an outside run, Dependabot for the actions and the generator, and vectors/ids.json: from now on a vector id is never reused or lost, and a test fails if one is. The vectors and the code are unchanged.
+
 ## 0.3.1
 - Documents only: a section in the README that ties every claim to the command that shows it, docs/TRACK-RECORD.md with what the maker's own readers found in this work and what was done about it, and docs/OUTSIDE-RUNS.md for runs by people outside the project, which has no entry yet. The vectors and the code are unchanged.
 
