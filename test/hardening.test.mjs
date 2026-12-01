@@ -70,7 +70,6 @@ test('an envelope that makes the code throw is refused as malformed, it does not
 })
 
 test('the key id has a fixed shape, so the fields of the signing input cannot slide into each other', () => {
-  // The signature of key ed-1 over payload "X\nrest" is also, byte for byte, the signature over payload "rest" under the key id "ed-1\nX".
   // The signature of key ed-1 over a payload that starts with the signer set twice is also, byte for byte, the signature over payload "rest" under a key id with a line feed in it.
   const slidKid = 'ed-1\nEdDSA:ed-1'
   const slid = signingInput('EdDSA', slidKid, signerSet([{ alg: 'EdDSA', kid: slidKid }]), Buffer.from('rest'))

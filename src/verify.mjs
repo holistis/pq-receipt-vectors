@@ -17,7 +17,7 @@ export function decodeB64u(text) {
   return bytes
 }
 
-// The signer set of a receipt: every entry as "alg:kid", sorted, joined with commas. Every signature covers it, so a signature made for a hybrid receipt
+// The signer set of a receipt: every entry as "alg:kid", sorted by byte value (the default sort of these ASCII strings), joined with commas. Every signature covers it, so a signature made for a hybrid receipt
 // stops verifying the moment another entry is taken away, added or relabelled. Without it, a verifier that is handed one half of a hybrid accepts that half alone.
 export function signerSet(entries) {
   return entries.map((e) => `${e.alg}:${e.kid}`).sort().join(',')

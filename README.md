@@ -20,16 +20,16 @@ Several proposals add post-quantum signatures to x402 payments or receipts. Wher
 ## Related work
 Other public sets cover the same ground for other formats and are worth reading next to this one:
 - eltociear/pqam: signed spending mandates for agents with ML-DSA, hybrid where every key must verify and each signature is bound to the whole signer set. Its README lists conformance vectors for signatures, policy and admission.
-- chopmob-cloud/ap2-pq-conformance: cross-scheme conformance fixtures for AP2 payment mandates (AlgoVoi and PQSafe), whose v1 signed input contains the object type and the required signer set.
-- PQSafe/ap2-pq-test-vectors: 78 test vectors for an AP2 profile with ECDSA P-256 and ML-DSA-65.
+- chopmob-cloud/ap2-pq-conformance: cross-scheme conformance fixtures for AP2 payment mandates (AlgoVoi and PQSafe). On the AlgoVoi side the v1 signed input contains the object type and the required signer set.
+- PQSafe/ap2-pq-test-vectors: a test set for an AP2 profile with ECDSA P-256 and ML-DSA-65. Its repository description says 78 vectors; its README lists five cases.
 
-The hybrid separation weakness (a verifier that is handed only one half accepts it) was reported on AP2 issue 250 by eltociear. The first version of these vectors had it too. Since 0.2.0 every signature here covers the signer set, the same idea as in the two AP2 efforts above, and the vectors for it are in the class binding. What is still left to the verifier is the requirement of the new signature itself (METHOD.md says why).
+The hybrid separation weakness (a verifier that is handed only one half accepts it) was reported on AP2 issue 250 by eltociear, with the remedy: the signer set inside the signed message, and the issuer's key list inside the signed body (https://github.com/google-agentic-commerce/AP2/issues/250#issuecomment-7127315451). The first version of these vectors had the weakness too. Since 0.2.0 every signature here covers the signer set of the receipt as presented, a weaker form of the idea in pqam and in the v1 fixture of AlgoVoi. That closes the first direction of the report: one half of a hybrid shown alone. It does not close the second direction: an attacker who drops the new signature and shows a forged classical signature over a signer set of their own choosing. pqam closes that one with the issuer key list inside the signed body, and AlgoVoi v1 signs the required signer set; here the requirement of the new signature stays with the verifier (METHOD.md says why). The vector that tells a verifier with the binding from one without is reject-signature-made-without-the-signer-set; the two stripped-half vectors are demonstrations.
 
 ## Use it
 ```
 node --test test/*.test.mjs        # the vectors and the extra tests against the reference verifier (Node 24.6 or newer: needs ML-DSA in node:crypto)
 node tools/verdict-only.mjs        # only accept or reject per vector, the way a verifier of your own is held to them
-node tools/mutation-proof.mjs      # plant 33 faults in a copy of the reference verifier, every one must turn the tests red
+node tools/mutation-proof.mjs      # plant 36 faults in a copy of the reference verifier, every one must turn the tests red
 cd generate && npm ci --ignore-scripts && node make-vectors.mjs --check && node crosscheck.mjs
 ```
 To hold your own verifier against the vectors: for every entry in vectors/receipt-policy-v1.json, apply the entry's policy to its envelope with the trusted keys of the file, and compare accept or reject with `expect.accept`. The reason code is informative: a verifier that refuses for another reason on the same input still passes.
@@ -38,7 +38,7 @@ To hold your own verifier against the vectors: for every entry in vectors/receip
 - The vectors are generated deterministically from fixed test keys (generate/make-vectors.mjs) with one implementation (noble, pure JavaScript).
 - They are checked with a different implementation, the reference verifier in src/verify.mjs, which goes through OpenSSL by way of Node. All 40 agree with the documented result.
 - A second verifier written separately in noble and the OpenSSL verifier were also compared on 3000 randomly damaged receipts: no disagreement (generate/crosscheck.mjs; the random generator is seeded). The damage mostly hits text and signature bytes, so this compares the cryptography and the encoding rules more than the edges of the policy. On the two inputs named above the two verifiers do differ, and crosscheck.mjs checks that they still do, so a change in a library shows up.
-- The tests plant faults in a copy of the reference verifier to show that the vectors catch them (tools/mutation-proof.mjs). Of the 33 faults, the run reports how many change an accept or reject verdict on some vector and how many are caught only by a reason code or by a unit test of this repository. A verifier written elsewhere is held to the verdicts only.
+- The tests plant faults in a copy of the reference verifier to show that the vectors catch them (tools/mutation-proof.mjs). Of the 36 faults, the run reports how many change an accept or reject verdict on some vector and how many are caught only by a reason code or by a unit test of this repository. A verifier written elsewhere is held to the verdicts only.
 - The vectors, the reference verifier and the second verifier were written by the same author from the same reading of the policy. They show that two pieces of code do the same thing, not that the policy is the right one.
 A third implementation, a different policy reading, or a vector you think is wrong: open an issue.
 

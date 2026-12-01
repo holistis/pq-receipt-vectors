@@ -606,9 +606,9 @@
       }
     },
     {
-      "id": "reject-q-day-attacker-pq-signature-under-issuer-kid",
+      "id": "reject-attacker-pq-signature-under-issuer-kid",
       "class": "forgery",
-      "description": "A genuine EdDSA signature next to an ML-DSA-65 signature made by an attacker key and written under the issuer key id pq-1: the signer set is right, the signature is not the issuer's",
+      "description": "A genuine EdDSA signature next to an ML-DSA-65 signature made by an attacker key and written under the issuer key id pq-1: the signer set is right, the signature does not verify under the key of the issuer",
       "policy": {
         "require": [
           "EdDSA",
@@ -636,9 +636,9 @@
       }
     },
     {
-      "id": "reject-q-day-attacker-classical-signature-under-issuer-kid",
+      "id": "reject-attacker-classical-signature-under-issuer-kid",
       "class": "forgery",
-      "description": "A forged EdDSA signature made by an attacker key and written under the issuer key id ed-1, next to a genuine ML-DSA-65 signature: what a quantum computer would make of a classical key",
+      "description": "A forged EdDSA signature made by an attacker key and written under the issuer key id ed-1, next to a genuine ML-DSA-65 signature: a signature that does not verify under the key of the issuer. A real quantum attacker would make one that does verify, which no vector can show",
       "policy": {
         "require": [
           "EdDSA",

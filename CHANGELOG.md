@@ -1,9 +1,9 @@
 # Changelog
 
-## 0.2.0 (unreleased)
-- The signer set is part of what every signature covers (alg:kid of every entry, sorted, joined with commas). A hybrid can no longer be separated: one half presented alone is refused even by a verifier that asks for nothing more than that half. The weakness was reported on AP2 issue 250 by eltociear, and the first version here had it too. The signing label is now x402-pq-vectors/v1, the policy is called strict-v1 and the file is vectors/receipt-policy-v1.json; the earlier names are gone, not kept beside the new ones.
-- 40 vectors (were 35): one half of a hybrid presented alone (two), signatures made without the signer set, and the two forgeries under the issuer key id, which form a new class, forgery. Every signature in the file is made over the signer set of the receipt it belongs to.
-- Planted-fault proof: 33 faults (were 31), among them the signer set left out of what is signed, and the key ids left out of the set.
+## 0.2.0
+- The signer set is part of what every signature covers (alg:kid of every entry, sorted, joined with commas). One half of a hybrid receipt is refused when it is presented alone, even by a verifier that asks for nothing more than that half. The weakness was reported, with the remedy, on AP2 issue 250 by eltociear, and the first version here had it too. The requirement of the new signature itself still stays with the verifier (METHOD.md). The signing label is now x402-pq-vectors/v1, the policy is called strict-v1 and the file is vectors/receipt-policy-v1.json; the earlier names are gone, not kept beside the new ones.
+- 40 vectors (were 35): one half of a hybrid presented alone (two), signatures made without the signer set, and the two forgeries under the issuer key id, which form a new class, forgery. Every signature in the file is made over the signer set of the receipt it belongs to, except those that a vector plants as wrong.
+- Planted-fault proof: 36 faults (were 31), among them the signer set left out of what is signed, left unsorted, covering only the entry itself, or a fallback to the first construction.
 - Related work in the README names the AP2 efforts that cover the same ground.
 
 ## 0.1.0
