@@ -25,6 +25,9 @@ Other public sets cover the same ground for other formats and are worth reading 
 
 The hybrid separation weakness (a verifier that is handed only one half accepts it) was reported on AP2 issue 250 by eltociear, with the remedy: the signer set inside the signed message, and the issuer's key list inside the signed body (https://github.com/google-agentic-commerce/AP2/issues/250#issuecomment-7127315451). The first version of these vectors had the weakness too. Since 0.2.0 every signature here covers the signer set of the receipt as presented, a weaker form of the idea in pqam and in the v1 fixture of AlgoVoi. That closes the first direction of the report: one half of a hybrid shown alone. It does not close the second direction: an attacker who drops the new signature and shows a forged classical signature over a signer set of their own choosing. pqam closes that one with the issuer key list inside the signed body, and AlgoVoi v1 signs the required signer set; here the requirement of the new signature stays with the verifier (METHOD.md says why). The vector that tells a verifier with the binding from one without is reject-signature-made-without-the-signer-set; the two stripped-half vectors are demonstrations.
 
+## The attack battery (prototype)
+For a verifier that is not this one. The vectors are fixed inputs for one envelope; the battery in battery/ takes a valid receipt of any format that a small codec can read, attacks it in many ways (strip, duplicate, relabel, swap, flip, truncate, splice, re-encode, break the structure, and, when the project gives a signing hook, sign again so that only the policy is left to refuse it), runs the verifier of the project on every result and compares with the policy that the project declares. It judges whether a verifier does what it says, not which policy is right. battery/targets/ours.mjs is the example of a target; battery/toy.mjs is a format with HMAC signatures that is used to test the battery itself.
+
 ## Use it
 ```
 node --test test/*.test.mjs        # the vectors and the extra tests against the reference verifier (Node 24.6 or newer: needs ML-DSA in node:crypto)
@@ -49,6 +52,9 @@ A third implementation, a different policy reading, or a vector you think is wro
 | METHOD.md | the policy, what each signature covers, what each class of vector tests, what is left undecided |
 | src/verify.mjs | reference verifier, Node only, no dependencies |
 | generate/ | the generator and the cross-check (needs the pinned noble libraries; not needed to run the vectors) |
+| battery/ | the attack battery: core, a codec for the toy envelope, targets, a toy format to test it |
+| tools/gate.mjs | one command that runs every check that has to be green before a change is merged |
+| tools/battery-bench.mjs | which of the planted faults are noticed by the tests, by the vectors and by the battery |
 | tools/verdict-only.mjs | runs the vectors and compares accept or reject only |
 | tools/mutation-proof.mjs | planted-fault proof, on a temporary copy |
 

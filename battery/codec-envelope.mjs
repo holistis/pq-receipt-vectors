@@ -5,7 +5,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x))
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 
 export const codec = {
-  decode: (n) => ({ payload: Buffer.from(n.payload, 'base64url'), entries: n.signatures.map((s) => ({ alg: s.alg, kid: s.kid, sig: Buffer.from(s.sig, 'base64url') })) }),
+  decode: (n) => ({ payload: Buffer.from(n.payload, 'base64url'), entries: n.signatures.map((s) => ({ alg: s.alg, kid: s.kid, sig: Buffer.from(s.sig, 'base64url'), key: s.kid })) }),
   encode: (m) => ({ payload: b64u(m.payload), signatures: m.entries.map((e) => ({ alg: e.alg, kid: e.kid, sig: b64u(e.sig) })) }),
 
   encodingVariants(m, i) {
@@ -19,6 +19,20 @@ export const codec = {
     const last = ALPHABET.indexOf(text.at(-1))
     const spare = text.slice(0, -1) + ALPHABET[last ^ 1]
     if (last >= 0 && Buffer.from(spare, 'base64url').equals(Buffer.from(text, 'base64url'))) make('signature text with spare bits set', spare)
+    return variants
+  },
+
+  payloadEncodingVariants(m) {
+    const base = this.encode(m)
+    const text = base.payload
+    const variants = []
+    const make = (label, payload) => { const n = clone(base); n.payload = payload; variants.push({ label: `payload text ${label}`, native: n }) }
+    if (text.length % 4 !== 0) make('with padding', text + '='.repeat(4 - (text.length % 4)))
+    const standard = text.replaceAll('-', '+').replaceAll('_', '/')
+    if (standard !== text) make('in the standard alphabet', standard)
+    const last = ALPHABET.indexOf(text.at(-1))
+    const spare = text.slice(0, -1) + ALPHABET[last ^ 1]
+    if (last >= 0 && Buffer.from(spare, 'base64url').equals(Buffer.from(text, 'base64url'))) make('with spare bits set', spare)
     return variants
   },
 

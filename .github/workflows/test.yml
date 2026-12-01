@@ -20,6 +20,7 @@ jobs:
           node-version: '24'
       - run: node --test test/*.test.mjs
       - run: node tools/mutation-proof.mjs
+      - run: node battery/run.mjs --target ours
       - name: Regenerate the vectors and cross-check with the second implementation
         working-directory: generate
         run: |

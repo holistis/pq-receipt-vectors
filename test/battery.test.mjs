@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runBattery, findings, ATTACKS, renderMarkdown } from '../battery/core.mjs'
 import { codec } from '../battery/codec-envelope.mjs'
-import { makeReceipt, makeVerifier } from '../battery/toy.mjs'
+import { makeReceipt, makeVerifier, makeResigner } from '../battery/toy.mjs'
 import makeOurs from '../battery/targets/ours.mjs'
 
-const toy = (flags, extra = {}) => ({ name: 'toy', codec, policy: { require: ['A', 'C'], ...extra }, receipts: [makeReceipt('first receipt', { bindSet: flags.bindSet !== false, bindPayload: flags.checkPayload !== false }), makeReceipt('second receipt, other payload', { bindSet: flags.bindSet !== false, bindPayload: flags.checkPayload !== false })], verify: makeVerifier(flags) })
+const toy = (flags, extra = {}) => ({ name: 'toy', codec, policy: { require: ['A', 'C'], ...extra }, receipts: [makeReceipt('first receipt', { bindSet: flags.bindSet !== false, bindPayload: flags.checkPayload !== false }), makeReceipt('second receipt, other payload', { bindSet: flags.bindSet !== false, bindPayload: flags.checkPayload !== false })], resign: makeResigner({ bindSet: flags.bindSet !== false, bindPayload: flags.checkPayload !== false }), verify: makeVerifier(flags) })
 const counts = async (flags, extra) => (await runBattery(toy(flags, extra))).summary
 const grouped = (report, severity) => new Set(report.rows.filter((r) => r.severity === severity).map((r) => r.group))
 
@@ -32,6 +32,10 @@ test('test the tester: each planted defect of a verifier is found, in the group 
     ['does not check the payload that was signed', { checkPayload: false }, ['tamper-payload', 'splice']],
     ['does not look at the key id of an entry (and does not bind the signer set)', { checkKid: false, bindSet: false }, ['relabel']],
     ['depends on the order of the entries', { orderDependent: true }, ['order']],
+    ['does not require the post-quantum entry, although the signer set is bound', { requireAll: false }, ['policy']],
+    ['accepts the same algorithm twice, although the signer set is bound', { refuseDuplicates: false }, ['policy']],
+    ['skips entries it does not know, although the signer set is bound', { refuseUnknown: false }, ['policy']],
+    ['does not look at the signature of an entry that is not required', { skipOptional: true }, ['policy']],
   ]
   for (const [name, flagsOrVerify, groups] of cases) {
     const target = toy(typeof flagsOrVerify === 'function' ? {} : flagsOrVerify)

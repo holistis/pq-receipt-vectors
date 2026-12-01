@@ -55,3 +55,13 @@ test('the licence is MIT in the file and in package.json', () => {
   assert.ok(read('LICENSE').startsWith('MIT License'))
   assert.equal(pkg.license, 'MIT')
 })
+
+test('every path in the table of files of the README exists', () => {
+  const rows = read('README.md').split('\n').filter((l) => /^[|] [A-Za-z]/.test(l) && !l.startsWith('| Path'))
+  assert.ok(rows.length >= 8, 'the table of files is not found')
+  for (const row of rows) {
+    const p = row.split('|')[1].trim()
+    assert.ok(fs.existsSync(new URL('../' + p, import.meta.url)), `README names ${p}, which does not exist`)
+  }
+})
+

@@ -145,7 +145,7 @@ const file = {
 const text = JSON.stringify(file, null, 2) + '\n'
 // Two valid receipts for the attack battery (battery/targets/ours.mjs): the second one is there so that parts of another valid receipt can be spliced in.
 const FIXTURE_OUT = path.join(here, '..', 'battery', 'fixtures', 'ours.json')
-const fixtureText = JSON.stringify({ about: 'Two valid hybrid receipts of strict-v1 for the attack battery, signed with the public test keys of this repository.', policy: { require: DUAL }, trusted, receipts: [env(P1, signed([K('ed-1'), K('pq-1')])), env(P2, signed([K('ed-1'), K('pq-1')], P2))] }, null, 2) + '\n'
+const fixtureText = JSON.stringify({ about: 'Two valid receipts of strict-v1 for the attack battery (EdDSA and ML-DSA-65 required, ES256K an extra), signed with the public test keys of this repository.', policy: { require: DUAL }, trusted, receipts: [env(P1, signed([K('ed-1'), K('k1-1'), K('pq-1')])), env(P2, signed([K('ed-1'), K('k1-1'), K('pq-1')], P2))] }, null, 2) + '\n'
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n') : null)
 if (process.argv.includes('--check')) {
   const same = read(OUT) === text && read(FIXTURE_OUT) === fixtureText

@@ -16,9 +16,21 @@ export function makeReceipt(payloadText, { bindSet = true, bindPayload = true } 
   return { payload: payload.toString('base64url'), signatures: specs.map(([alg, kid]) => ({ alg, kid, sig: mac(kid, input(alg, kid, set, payload, bindPayload)).toString('base64url') })) }
 }
 
+// The signing hook of the toy: every entry is made valid for the receipt as presented, with the key the entry came from (entry.key), or with a key nobody trusts (entry.signAs).
+export function makeResigner({ bindSet = true, bindPayload = true } = {}) {
+  return (model) => {
+    const set = bindSet ? setOf(model.entries) : null
+    return { payload: model.payload.toString('base64url'), signatures: model.entries.map((e) => {
+      const known = e.key in SECRETS
+      const sig = !known ? e.sig : e.signAs === 'attacker' ? crypto.createHmac('sha256', 'attacker').update(input(e.alg, e.kid, set, model.payload, bindPayload)).digest() : mac(e.key, input(e.alg, e.kid, set, model.payload, bindPayload))
+      return { alg: e.alg, kid: e.kid, sig: Buffer.from(sig).toString('base64url') }
+    }) }
+  }
+}
+
 // flags switch one defect on at a time. The default is a correct verifier for the policy { require: ['A', 'C'] }.
 export function makeVerifier(flags = {}) {
-  const f = { requireAll: true, refuseUnknown: true, refuseDuplicates: true, strictEncoding: true, bindSet: true, checkKid: true, orderDependent: false, crashOnNull: false, checkPayload: true, ...flags }
+  const f = { requireAll: true, refuseUnknown: true, refuseDuplicates: true, strictEncoding: true, bindSet: true, checkKid: true, orderDependent: false, crashOnNull: false, checkPayload: true, skipOptional: false, ...flags }
   return (native) => {
     if (f.crashOnNull && native.signatures.some((s) => s.sig === null)) throw new Error('boom')
     if (!native || !Array.isArray(native.signatures)) return false
@@ -39,6 +51,7 @@ export function makeVerifier(flags = {}) {
     const set = f.bindSet ? setOf(entries) : null
     for (const e of entries) {
       if (!KNOWN.includes(e.alg)) continue
+      if (f.skipOptional && !['A', 'C'].includes(e.alg)) continue // the defect: the signature of an entry that is not required is not looked at
       const kid = f.checkKid ? e.kid : 'key-' + e.alg.toLowerCase() // the defect: the key id of the entry is not looked at, the key follows from the algorithm
       if (!(kid in SECRETS)) return false
       if (kid !== 'key-' + e.alg.toLowerCase()) return false

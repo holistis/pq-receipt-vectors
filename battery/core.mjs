@@ -15,7 +15,8 @@ import { performance } from 'node:perf_hooks'
 
 export const DEFAULT_POLICY = { require: [], duplicates: 'refuse', unknownAlg: 'refuse', strictEncoding: true, orderIndependent: true, labelExact: true }
 
-const copy = (m) => ({ payload: Buffer.from(m.payload), entries: m.entries.map((e) => ({ alg: e.alg, kid: e.kid, sig: Buffer.from(e.sig) })) })
+// Extra fields of an entry (such as the name of the key that made it) are kept, so that a re-signing hook can still tell which key an entry came from.
+const copy = (m) => ({ payload: Buffer.from(m.payload), entries: m.entries.map((e) => ({ ...e, sig: Buffer.from(e.sig) })) })
 const flipBit = (buffer, position) => { const b = Buffer.from(buffer); if (b.length) b[Math.min(position, b.length - 1)] ^= 1; return b }
 const positions = (length) => [...new Set([0, Math.floor(length / 2), Math.max(0, length - 1)])]
 
@@ -86,7 +87,7 @@ export const ATTACKS = [
   },
   {
     id: 'encoding', group: 'encoding', says: 'the signature text written another way (padding, other alphabet, spare bits)',
-    make: (m, c) => !c.codec.encodingVariants ? [] : m.entries.flatMap((e, i) => c.codec.encodingVariants(m, i).map((v) => ({ ...v, expect: c.policy.strictEncoding ? 'reject' : 'info' }))),
+    make: (m, c) => [...(c.codec.encodingVariants ? m.entries.flatMap((e, i) => c.codec.encodingVariants(m, i)) : []), ...(c.codec.payloadEncodingVariants ? c.codec.payloadEncodingVariants(m) : [])].map((v) => ({ ...v, expect: c.policy.strictEncoding ? 'reject' : 'info' })),
   },
   {
     id: 'structure', group: 'structure', says: 'missing or ill-typed fields',
@@ -100,17 +101,52 @@ export const ATTACKS = [
     id: 'noop', group: 'order', says: 'the same receipt written another way (key order)',
     make: (m, c) => !c.codec.noops ? [] : c.codec.noops(c.native).map((v) => ({ ...v, expect: 'accept' })),
   },
+  // The attacks below need the target to sign again (target.resign(model) -> native). The attacks above change a receipt and leave the old signatures in place, which a verifier that
+  // signs the whole signer set refuses for that reason alone; that hides defects in the rules about algorithms and keys. Here every signature is valid for the receipt as presented,
+  // so the only thing left to refuse it on is the policy.
+  {
+    id: 'signed-strip-one', group: 'policy', signed: true, says: 'one entry taken away and every signature made again',
+    make: (m, c) => m.entries.map((e, i) => { const x = copy(m); x.entries.splice(i, 1); return { label: `entry ${i} (${e.alg}) removed, signed again`, model: x, expect: c.policy.require.includes(e.alg) ? 'reject' : 'info' } }),
+  },
+  {
+    id: 'signed-strip-to-one', group: 'policy', signed: true, says: 'only one entry left and signed again',
+    make: (m, c) => m.entries.map((e, j) => { const x = copy(m); x.entries = [x.entries[j]]; return { label: `only entry ${j} (${e.alg}) left, signed again`, model: x, expect: c.policy.require.some((a) => a !== e.alg) ? 'reject' : 'info' } }),
+  },
+  {
+    id: 'signed-duplicate', group: 'policy', signed: true, says: 'an entry written twice and every signature made again',
+    make: (m, c) => m.entries.map((e, i) => { const x = copy(m); x.entries.push({ ...e, sig: Buffer.from(e.sig) }); return { label: `entry ${i} (${e.alg}) twice, signed again`, model: x, expect: c.policy.duplicates === 'refuse' ? 'reject' : 'info' } }),
+  },
+  {
+    id: 'signed-unknown-entry', group: 'policy', signed: true, says: 'an entry with an algorithm nobody knows next to signatures that are all valid',
+    make: (m, c) => ['none', 'ZZ-UNKNOWN-0', 'ML-DSA-87'].map((alg) => { const x = copy(m); x.entries.push({ alg, kid: 'extra', sig: Buffer.alloc(8, 1) }); return { label: `extra entry with algorithm ${JSON.stringify(alg)}, the others signed again`, model: x, expect: c.policy.unknownAlg === 'refuse' ? 'reject' : 'info' } }),
+  },
+  {
+    id: 'signed-relabel-alg', group: 'policy', signed: true, says: 'the algorithm label of an entry changed and the signature made again by the same key',
+    make: (m) => m.entries.flatMap((e, i) => [...new Set(m.entries.map((o) => o.alg).filter((a) => a !== e.alg))].map((alg) => { const x = copy(m); x.entries[i].alg = alg; return { label: `entry ${i}: key of ${e.alg} signs under the label ${alg}`, model: x, expect: 'reject' } })),
+  },
+  {
+    id: 'signed-relabel-kid', group: 'policy', signed: true, says: 'the key id of an entry changed and the signature made again by the same key',
+    make: (m) => m.entries.flatMap((e, i) => [...new Set(m.entries.map((o) => o.kid).filter((k) => k !== e.kid))].map((kid) => { const x = copy(m); x.entries[i].kid = kid; return { label: `entry ${i}: key ${JSON.stringify(e.kid)} signs under the key id ${JSON.stringify(kid)}`, model: x, expect: 'reject' } })),
+  },
+  {
+    id: 'signed-label-case', group: 'policy', signed: true, says: 'the algorithm label in other case, signed again for that label',
+    make: (m, c) => m.entries.map((e, i) => { const x = copy(m); x.entries[i].alg = e.alg === e.alg.toLowerCase() ? e.alg.toUpperCase() : e.alg.toLowerCase(); return { label: `entry ${i}: ${e.alg} written as ${x.entries[i].alg}, signed again`, model: x, expect: c.policy.labelExact ? 'reject' : 'info' } }),
+  },
+  {
+    id: 'forgery', group: 'policy', signed: true, says: 'an entry signed by a key that is not the issuer, written under the key id of the issuer',
+    make: (m, c) => m.entries.flatMap((e, i) => ['attacker', ...(c.siblings && c.siblings(e) ? ['sibling'] : [])].map((who) => { const x = copy(m); x.entries[i].signAs = who; return { label: `entry ${i} (${e.alg}): signed by ${who === 'attacker' ? 'an attacker key' : 'another trusted key of the same algorithm'} under the key id of the issuer`, model: x, expect: 'reject' } })),
+  },
   {
     id: 'oversize', group: 'size', says: 'a very large payload',
     make: (m) => { const x = copy(m); x.payload = Buffer.alloc(3_000_000); return [{ label: 'payload of 3 MB', model: x, expect: 'reject', slowAfterMs: 5000 }] },
   },
 ]
 
-async function call(verify, native, timeoutMs) {
+async function call(verify, native, timeoutMs, policy) {
   const start = performance.now()
   let timer
   try {
-    const result = await Promise.race([Promise.resolve().then(() => verify(native)), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), timeoutMs) })])
+    const result = await Promise.race([Promise.resolve().then(() => verify(native, policy)), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), timeoutMs) })])
     const accept = result !== null && typeof result === 'object' ? result.accept === true : result === true
     return { got: accept ? 'accept' : 'reject', ms: Math.round(performance.now() - start), reason: result && typeof result === 'object' ? result.reason : undefined }
   } catch (error) {
@@ -126,24 +162,27 @@ const severity = (expect, got) => {
 }
 
 // target: { name, codec, verify, receipts: [valid, otherValid?], policy }. Returns { aborted? } or { rows, summary }.
-export async function runBattery(target, { timeoutMs = 15000 } = {}) {
-  const policy = { ...DEFAULT_POLICY, ...target.policy }
+async function runOne(target, policy, { timeoutMs = 15000 } = {}) {
   const [native, otherNative] = target.receipts
-  const baseline = await call(target.verify, native, timeoutMs)
+  const baseline = await call(target.verify, native, timeoutMs, policy)
   if (baseline.got !== 'accept') return { target: target.name, aborted: `the valid receipt is not accepted (got ${baseline.got}${baseline.reason ? ', ' + baseline.reason : ''}); nothing to attack` }
   const model = target.codec.decode(native)
-  const otherOk = otherNative && (await call(target.verify, otherNative, timeoutMs)).got === 'accept'
-  const ctx = { policy, codec: target.codec, native, other: otherOk ? target.codec.decode(otherNative) : null }
+  const otherOk = otherNative && (await call(target.verify, otherNative, timeoutMs, policy)).got === 'accept'
+  const ctx = { policy, codec: target.codec, native, siblings: target.siblings, other: otherOk ? target.codec.decode(otherNative) : null }
+  // The hook must produce receipts that the verifier accepts when nothing is changed, otherwise every attack that uses it would prove nothing.
+  let resignWorks = false
+  if (target.resign) resignWorks = (await call(target.verify, target.resign(copy(model)), timeoutMs, policy)).got === 'accept'
   const rows = []
   for (const attack of ATTACKS) {
+    if (attack.signed && !resignWorks) continue
     for (const v of attack.make(model, ctx) ?? []) {
-      const receipt = v.native ?? target.codec.encode(v.model)
-      const r = await call(target.verify, receipt, timeoutMs)
+      const receipt = v.native ?? (attack.signed ? target.resign(v.model) : target.codec.encode(v.model))
+      const r = await call(target.verify, receipt, timeoutMs, policy)
       const slow = v.slowAfterMs && r.ms > v.slowAfterMs
       rows.push({ attack: attack.id, group: attack.group, label: v.label, expect: v.expect, got: r.got, severity: severity(v.expect, r.got), ms: r.ms, slow: Boolean(slow), reason: r.reason, error: r.error, receipt })
     }
   }
-  const summary = { rows: rows.length, ok: 0, critical: 0, functional: 0, crash: 0, info: 0, slow: rows.filter((r) => r.slow).length, groups: {} }
+  const summary = { rows: rows.length, ok: 0, critical: 0, functional: 0, crash: 0, info: 0, slow: rows.filter((r) => r.slow).length, resign: target.resign ? (resignWorks ? 'works' : 'produces receipts the verifier refuses: the attacks that need it were left out') : 'not provided: the attacks that need it were left out', groups: {} }
   for (const r of rows) {
     summary[r.severity]++
     const g = (summary.groups[r.group] ??= { rows: 0, ok: 0, critical: 0, functional: 0, crash: 0, info: 0 })
@@ -152,12 +191,30 @@ export async function runBattery(target, { timeoutMs = 15000 } = {}) {
   return { target: target.name, policy, rows, summary }
 }
 
+// A target may declare several policies (target.policies); each one is attacked in turn and judged against its own requirements, and the results are put together.
+// verify(native, policy) is called with the policy under which the receipt is to be judged.
+export async function runBattery(target, opts = {}) {
+  const policies = (target.policies?.length ? target.policies : [target.policy]).map((p) => ({ ...DEFAULT_POLICY, ...p }))
+  const reports = []
+  for (const p of policies) reports.push(await runOne(target, p, opts))
+  if (reports.length === 1) return reports[0]
+  const aborted = reports.find((r) => r.aborted)
+  if (aborted) return { target: target.name, aborted: aborted.aborted }
+  const rows = reports.flatMap((r) => r.rows.map((x) => ({ ...x, label: `[require ${r.policy.require.join('+')}] ${x.label}` })))
+  const summary = { rows: 0, ok: 0, critical: 0, functional: 0, crash: 0, info: 0, slow: 0, resign: reports[0].summary.resign, groups: {} }
+  for (const r of reports) {
+    for (const k of ['rows', 'ok', 'critical', 'functional', 'crash', 'info', 'slow']) summary[k] += r.summary[k]
+    for (const [g, v] of Object.entries(r.summary.groups)) { const t = (summary.groups[g] ??= { rows: 0, ok: 0, critical: 0, functional: 0, crash: 0, info: 0 }); for (const k of Object.keys(t)) t[k] += v[k] }
+  }
+  return { target: target.name, policy: reports.map((r) => r.policy), rows, summary }
+}
+
 export const findings = (report) => report.rows.filter((r) => ['critical', 'functional', 'crash'].includes(r.severity) || r.slow)
 
 export function renderMarkdown(report) {
   if (report.aborted) return `# ${report.target}\n\nAborted: ${report.aborted}\n`
   const s = report.summary
-  const lines = [`# Attack battery: ${report.target}`, '', `Declared policy: ${JSON.stringify(report.policy)}`, '', `${s.rows} attacks. As expected: ${s.ok}. Accepted but should be refused (critical): ${s.critical}. Refused but should be accepted (functional): ${s.functional}. Crashed: ${s.crash}. Informative only: ${s.info}. Slow: ${s.slow}.`, '', '| group | attacks | as expected | critical | functional | crash | informative |', '|---|---|---|---|---|---|---|']
+  const lines = [`# Attack battery: ${report.target}`, '', `Declared policy: ${JSON.stringify(report.policy)}`, `Signing hook (attacks on the policy layer): ${s.resign}`, '', `${s.rows} attacks. As expected: ${s.ok}. Accepted but should be refused (critical): ${s.critical}. Refused but should be accepted (functional): ${s.functional}. Crashed: ${s.crash}. Informative only: ${s.info}. Slow: ${s.slow}.`, '', '| group | attacks | as expected | critical | functional | crash | informative |', '|---|---|---|---|---|---|---|']
   for (const [name, g] of Object.entries(s.groups)) lines.push(`| ${name} | ${g.rows} | ${g.ok} | ${g.critical} | ${g.functional} | ${g.crash} | ${g.info} |`)
   const found = findings(report)
   lines.push('', found.length ? '## Findings' : '## Findings\n\nNone.')
