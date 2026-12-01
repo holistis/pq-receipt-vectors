@@ -2,7 +2,7 @@
 
 Test vectors for signed payment receipts that carry a classical signature and a post-quantum signature. Each vector says what a verifier must accept and what it must refuse, with the refusals that matter for a move to new signatures: a receipt with the new signature stripped, with only the old one, with an algorithm the verifier does not know, with a signature relabelled, or with one valid and one broken signature.
 
-53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.1.
+53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.2.
 
 ## Who made it
 Made by holistis (github.com/holistis). The same maker runs tokenizen (api.tokenizen.nl), an x402 service that issues EIP-712 receipts, and publishes agent-receipt-verify and x402-receipt-matrix. None of them signs with a post-quantum algorithm and none is needed for these vectors. The maker has no post-quantum format to sell, and a reader who weighs neutrality should still know about the rest.
@@ -67,6 +67,9 @@ A third implementation, a different policy reading, or a vector you think is wro
 | src/verify.mjs | reference verifier, Node only, no dependencies |
 | generate/ | the generator and the cross-check (needs the pinned noble libraries; not needed to run the vectors) |
 | battery/ | the attack battery: core, a codec for the toy envelope, targets, a toy format to test it |
+| SECURITY.md | what counts as a problem, how to report a wrong vector, what to expect |
+| CONTRIBUTING.md | how to change anything, and what is kept stable |
+| vectors/ids.json | every vector id that has been published since 0.3.1, which is never reused |
 | docs/TRACK-RECORD.md | what was found in the work by the maker's own readers, and what was done about it |
 | docs/OUTSIDE-RUNS.md | runs by people outside the project, with their agreement |
 | tools/gate.mjs | one command: the tests, the vectors, the battery, the generator check, the cross-check, the planted-fault proof and a scan for local paths and secrets (--old-node and --bench add more) |
