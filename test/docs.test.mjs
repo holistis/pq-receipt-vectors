@@ -9,7 +9,7 @@ const docs = ['README.md', 'METHOD.md', 'CHANGELOG.md']
 
 test('the numbers in the README are the ones of the files: vectors, planted faults, random trials', () => {
   assert.ok(read('README.md').includes(`${data.vectors.length} vectors`))
-  const faults = read('tools/mutation-proof.mjs').split('\n').filter((l) => l.startsWith("  ['")).length
+  const faults = read('tools/faults.mjs').split('\n').filter((l) => l.startsWith("  ['")).length
   assert.ok(read('README.md').includes(`plant ${faults} faults`), 'README says another number of planted faults')
   assert.ok(read('CHANGELOG.md').includes(`${faults} faults`))
   assert.ok(read('README.md').includes('3000 randomly damaged') && read('generate/crosscheck.mjs').includes('|| 3000'))

@@ -143,10 +143,16 @@ const file = {
   vectors,
 }
 const text = JSON.stringify(file, null, 2) + '\n'
+// Two valid receipts for the attack battery (battery/targets/ours.mjs): the second one is there so that parts of another valid receipt can be spliced in.
+const FIXTURE_OUT = path.join(here, '..', 'battery', 'fixtures', 'ours.json')
+const fixtureText = JSON.stringify({ about: 'Two valid hybrid receipts of strict-v1 for the attack battery, signed with the public test keys of this repository.', policy: { require: DUAL }, trusted, receipts: [env(P1, signed([K('ed-1'), K('pq-1')])), env(P2, signed([K('ed-1'), K('pq-1')], P2))] }, null, 2) + '\n'
+const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n') : null)
 if (process.argv.includes('--check')) {
-  const same = fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8').replaceAll('\r\n', '\n') === text
-  console.log(same ? 'the committed vectors are exactly what the generator produces' : 'DIFFERENT: the committed vectors are not what the generator produces')
+  const same = read(OUT) === text && read(FIXTURE_OUT) === fixtureText
+  console.log(same ? 'the committed vectors and battery fixture are exactly what the generator produces' : 'DIFFERENT: the committed vectors or battery fixture are not what the generator produces')
   process.exit(same ? 0 : 1)
 }
+fs.mkdirSync(path.dirname(FIXTURE_OUT), { recursive: true })
 fs.writeFileSync(OUT, text)
-console.log('wrote', vectors.length, 'vectors,', Buffer.byteLength(text), 'bytes')
+fs.writeFileSync(FIXTURE_OUT, fixtureText)
+console.log('wrote', vectors.length, 'vectors,', Buffer.byteLength(text), 'bytes, and the battery fixture')
