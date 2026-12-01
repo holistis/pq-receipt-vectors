@@ -57,7 +57,7 @@ test('the licence is MIT in the file and in package.json', () => {
 })
 
 test('every path in the table of files of the README exists', () => {
-  const rows = read('README.md').split('\n').filter((l) => /^[|] [A-Za-z]/.test(l) && !l.startsWith('| Path'))
+  const rows = read('README.md').split('## Files')[1].split('\n').filter((l) => /^[|] [A-Za-z]/.test(l) && !l.startsWith('| Path'))
   assert.ok(rows.length >= 8, 'the table of files is not found')
   for (const row of rows) {
     const p = row.split('|')[1].trim()
@@ -65,3 +65,19 @@ test('every path in the table of files of the README exists', () => {
   }
 })
 
+
+test('the commands in the table of the README that checks the claims point at files that exist', () => {
+  const section = read('README.md').split('## Check us')[1].split('## How much to trust')[0]
+  const paths = [...section.matchAll(/node ([a-z./-]+[.]mjs)/g)].map((m) => m[1])
+  assert.ok(paths.length >= 5, 'the table of commands is not found')
+  for (const p of paths) assert.ok(fs.existsSync(new URL('../' + p, import.meta.url)) || fs.existsSync(new URL('../generate/' + p, import.meta.url)), p) // one command starts with cd generate
+})
+
+test('the track record names only versions that exist in the changelog, and lists the outside runs file', () => {
+  const record = read('docs/TRACK-RECORD.md')
+  const versions = [...record.matchAll(/^[|] ([0-9]+[.][0-9]+[.][0-9]+) [|]/gm)].map((m) => m[1])
+  assert.ok(versions.length >= 3)
+  for (const v of versions) assert.ok(read('CHANGELOG.md').includes('## ' + v), v)
+  assert.ok(record.includes('OUTSIDE-RUNS.md') && fs.existsSync(new URL('../docs/OUTSIDE-RUNS.md', import.meta.url)))
+  assert.equal(/[–—]|[*][*]/.test(record + read('docs/OUTSIDE-RUNS.md')), false, 'no em dash, en dash or double asterisks')
+})

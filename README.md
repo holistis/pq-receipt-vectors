@@ -2,7 +2,7 @@
 
 Test vectors for signed payment receipts that carry a classical signature and a post-quantum signature. Each vector says what a verifier must accept and what it must refuse, with the refusals that matter for a move to new signatures: a receipt with the new signature stripped, with only the old one, with an algorithm the verifier does not know, with a signature relabelled, or with one valid and one broken signature.
 
-53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.0.
+53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.1.
 
 ## Who made it
 Made by holistis (github.com/holistis). The same maker runs tokenizen (api.tokenizen.nl), an x402 service that issues EIP-712 receipts, and publishes agent-receipt-verify and x402-receipt-matrix. None of them signs with a post-quantum algorithm and none is needed for these vectors. The maker has no post-quantum format to sell, and a reader who weighs neutrality should still know about the rest.
@@ -37,6 +37,20 @@ cd generate && npm ci --ignore-scripts && node make-vectors.mjs --check && node 
 ```
 To hold your own verifier against the vectors: for every entry in vectors/receipt-policy-v1.json, apply the entry's policy to its envelope with the trusted keys of the file, and compare accept or reject with `expect.accept`. The reason code is informative: a verifier that refuses for another reason on the same input still passes.
 
+## Check us
+Everything this README says about the work can be checked with one command, and none of it needs to be taken on trust.
+
+| what is claimed | the command that shows it |
+|---|---|
+| every vector gives the documented result with the reference verifier | node --test test/*.test.mjs |
+| a verifier written elsewhere is held to accept or reject only | node tools/verdict-only.mjs |
+| every planted fault is noticed by the tests | node tools/mutation-proof.mjs |
+| two verifiers agree on every vector and on random damage | cd generate && node crosscheck.mjs |
+| the attack battery finds nothing in the reference verifier | node battery/run.mjs --target ours |
+| all of the above, a scan for local paths and secrets, and the oldest Node that is claimed | node tools/gate.mjs --old-node path/to/node |
+
+A run shows that the checks pass, not that the work is right. docs/TRACK-RECORD.md lists what was found in the work so far, by whom, and what was done about it. docs/OUTSIDE-RUNS.md lists runs by people outside the project, with their agreement.
+
 ## How much to trust the vectors
 - The vectors are generated deterministically from fixed test keys (generate/make-vectors.mjs) with one implementation (noble, pure JavaScript).
 - They are checked with a different implementation, the reference verifier in src/verify.mjs, which goes through OpenSSL by way of Node. All 53 agree with the documented result.
@@ -53,6 +67,8 @@ A third implementation, a different policy reading, or a vector you think is wro
 | src/verify.mjs | reference verifier, Node only, no dependencies |
 | generate/ | the generator and the cross-check (needs the pinned noble libraries; not needed to run the vectors) |
 | battery/ | the attack battery: core, a codec for the toy envelope, targets, a toy format to test it |
+| docs/TRACK-RECORD.md | what was found in the work by the maker's own readers, and what was done about it |
+| docs/OUTSIDE-RUNS.md | runs by people outside the project, with their agreement |
 | tools/gate.mjs | one command: the tests, the vectors, the battery, the generator check, the cross-check, the planted-fault proof and a scan for local paths and secrets (--old-node and --bench add more) |
 | tools/battery-bench.mjs | which of the planted faults are noticed by the tests, by the vectors and by the battery |
 | tools/verdict-only.mjs | runs the vectors and compares accept or reject only |

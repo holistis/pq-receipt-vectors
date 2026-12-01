@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1
+- Documents only: a section in the README that ties every claim to the command that shows it, docs/TRACK-RECORD.md with what the maker's own readers found in this work and what was done about it, and docs/OUTSIDE-RUNS.md for runs by people outside the project, which has no entry yet. The vectors and the code are unchanged.
+
 ## 0.3.0
 - A hash-based algorithm, SLH-DSA-SHA2-128s, next to the lattice one: a different mathematical foundation, in the spirit of the advice of the Cryptography Incident Review Group, which on 30 November 2026 published an initial assessment of a reported quantum attack on structured lattices that it found far short of compromising the current standards (hybrids of schemes with different foundations, and systems in which one scheme can be replaced quickly; it does not name SLH-DSA). The reference verifier now needs Node 24.8 or newer, the first version with SLH-DSA in node:crypto.
 - The policy can withdraw trust in an algorithm (distrust): its entries stay bound by the signer set but their signatures are neither checked nor counted. 53 vectors (were 40): thirteen new, in the new class agility and in downgrade, tamper and relabel.
