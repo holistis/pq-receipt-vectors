@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
-const data = JSON.parse(read('vectors/receipt-policy-v0.json'))
+const data = JSON.parse(read('vectors/receipt-policy-v1.json'))
 const pkg = JSON.parse(read('package.json'))
 const docs = ['README.md', 'METHOD.md', 'CHANGELOG.md']
 

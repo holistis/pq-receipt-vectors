@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { verifyReceipt, decodeB64u } from '../src/verify.mjs'
 
-const data = JSON.parse(fs.readFileSync(new URL('../vectors/receipt-policy-v0.json', import.meta.url), 'utf8'))
+const data = JSON.parse(fs.readFileSync(new URL('../vectors/receipt-policy-v1.json', import.meta.url), 'utf8'))
 const good = data.vectors.find((v) => v.id === 'accept-dual-eddsa-mldsa65')
 const clone = (x) => JSON.parse(JSON.stringify(x))
 const run = (mutate, policy = good.policy) => { const e = clone(good.envelope); mutate(e); return verifyReceipt(e, data.trusted, policy) }
@@ -16,7 +16,7 @@ test('decodeB64u accepts exactly what encoding gives and nothing else', () => {
 
 test('prototype names are not keys: a kid called constructor, __proto__ or toString is untrusted', () => {
   for (const kid of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
-    const r = run((e) => { e.signatures[1].kid = kid })
+    const r = run((e) => { e.signatures[0].kid = kid })
     assert.deepEqual([r.accept, r.reason], [false, 'UNTRUSTED_KEY'], kid)
   }
 })

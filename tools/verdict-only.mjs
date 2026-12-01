@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { verifyReceipt } from '../src/verify.mjs'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const data = JSON.parse(fs.readFileSync(path.join(root, 'vectors', 'receipt-policy-v0.json'), 'utf8'))
+const data = JSON.parse(fs.readFileSync(path.join(root, 'vectors', 'receipt-policy-v1.json'), 'utf8'))
 const wrong = []
 for (const v of data.vectors) {
   let accept
