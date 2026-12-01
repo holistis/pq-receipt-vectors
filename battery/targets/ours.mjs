@@ -41,7 +41,7 @@ export default async function target(options = {}) {
   const fixture = JSON.parse(fs.readFileSync(path.join(here, '..', 'fixtures', 'ours.json'), 'utf8'))
   const verifierPath = options.verifier ? path.resolve(options.verifier) : path.join(here, '..', '..', 'src', 'verify.mjs')
   const { verifyReceipt } = await import(pathToFileURL(verifierPath).href)
-  // The same verifier is judged under four policies that it can be given: each one decides what the attacks are expected to do.
-  const policies = [{ require: fixture.policy.require }, { require: ['ES256K', 'ML-DSA-65'] }, { require: ['EdDSA'] }, { require: ['EdDSA', 'ES256K', 'ML-DSA-65'] }]
-  return { name: 'pq-receipt-vectors reference verifier', codec, receipts: fixture.receipts, policies, resign, siblings: (entry) => entry.key in SIBLING, verify: (native, policy) => verifyReceipt(native, fixture.trusted, { require: policy.require }) }
+  // The same verifier is judged under five policies that it can be given, one of them with the trust in an algorithm withdrawn: each one decides what the attacks are expected to do.
+  const policies = [{ require: fixture.policy.require }, { require: ['ES256K', 'ML-DSA-65'] }, { require: ['EdDSA'] }, { require: ['EdDSA', 'ES256K', 'ML-DSA-65'] }, { require: ['EdDSA'], distrust: ['ML-DSA-65'] }]
+  return { name: 'pq-receipt-vectors reference verifier', codec, receipts: fixture.receipts, policies, resign, siblings: (entry) => entry.key in SIBLING, verify: (native, policy) => verifyReceipt(native, fixture.trusted, { require: policy.require, distrust: policy.distrust }) }
 }

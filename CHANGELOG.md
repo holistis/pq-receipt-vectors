@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.5
+- The attack battery knows the withdrawal of trust in an algorithm (distrust): attacks on the signature or the key id of a withdrawn entry are information, nothing else is loosened, and a verifier that stops checking the signature of a required entry is still a finding (tested). The reference target is judged under a fifth policy with trust withdrawn. The vectors and the verifier are unchanged.
+
 ## 0.3.4
 - A release workflow: for every version tag it builds the archive from that tag, writes SHA256SUMS and a provenance attestation, and puts both on the release. Check a download with: gh attestation verify pq-receipt-vectors-<tag>.tar.gz --repo holistis/pq-receipt-vectors. The vectors and the code are unchanged.
 
