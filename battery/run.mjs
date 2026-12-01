@@ -1,5 +1,5 @@
 // Attacks a verifier with the battery and says what it found.
-// Usage: node battery/run.mjs --target ours [--verifier path/to/verify.mjs] [--json file] [--md file] [--keep dir]
+// Usage: node battery/run.mjs --target ours [--verifier path/to/verify.mjs] [--pqam path/to/pqam] [--json file] [--md file] [--keep dir]
 //   --target   name of a file in battery/targets/ (without .mjs) or a path to a target module
 //   --json     write the full report (with every attacked receipt) to this file; '-' writes it to the output
 //   --keep     write every receipt that revealed a finding to this folder, so a maker can replay it
@@ -14,7 +14,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 if (!args.target) { console.error('usage: node battery/run.mjs --target <name|path> [--verifier path] [--json file] [--md file] [--keep dir]'); process.exit(64) }
 const modulePath = fs.existsSync(path.join(here, 'targets', `${args.target}.mjs`)) ? path.join(here, 'targets', `${args.target}.mjs`) : path.resolve(args.target)
 const make = (await import(pathToFileURL(modulePath).href)).default
-const report = await runBattery(await make({ verifier: args.verifier }))
+const report = await runBattery(await make(args))
 const text = renderMarkdown(report)
 if (args.md && args.md !== true) fs.writeFileSync(args.md, text)
 if (args.json === '-') process.stdout.write(JSON.stringify({ ...report, rows: report.rows?.map(({ receipt, ...r }) => r) }) + '\n')
