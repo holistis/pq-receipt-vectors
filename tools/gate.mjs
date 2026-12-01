@@ -29,6 +29,7 @@ run('attack battery on the reference verifier', node, ['battery/run.mjs', '--tar
 if (fs.existsSync(path.join(root, 'generate', 'node_modules'))) {
   run('generator reproduces the committed files', node, ['make-vectors.mjs', '--check'], path.join(root, 'generate'))
   run('second verifier and fuzz agree', node, ['crosscheck.mjs'], path.join(root, 'generate'))
+  run('every combination inside the bounds agrees with the oracle', node, ['exhaustive.mjs'], path.join(root, 'generate'))
 } else results.push({ name: 'generator and cross-check', ok: false, seconds: '0', detail: 'generate/node_modules is missing: run npm ci --ignore-scripts in generate/' })
 run('planted faults are all caught', node, ['tools/mutation-proof.mjs'])
 
