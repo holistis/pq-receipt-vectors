@@ -104,10 +104,11 @@ console.log(`fuzz: ${trials} mutated receipts compared, ${accepted} of them acce
 // Two inputs on which the two verifiers are known to differ. They are not vectors, because strict-v1 does not decide them (METHOD.md, Known limits).
 // They are checked here so that the statement in the documents stays true: if a library changes its mind, this run goes red and the documents have to change.
 let knownChanged = 0
+// expectOpenssl is true, false, or null when OpenSSL itself has changed its answer between versions (then only the answer of noble is pinned).
 const knownDifference = (name, openssl, noble, expectOpenssl, expectNoble) => {
-  const ok = openssl === expectOpenssl && noble === expectNoble
+  const ok = (expectOpenssl === null || openssl === expectOpenssl) && noble === expectNoble
   if (!ok) knownChanged++
-  console.log(ok ? 'known difference, as documented:' : 'KNOWN DIFFERENCE CHANGED:', name, '| openssl accepts:', openssl, '| noble accepts:', noble)
+  console.log(!ok ? 'KNOWN DIFFERENCE CHANGED:' : openssl === noble ? 'documented case, the two verifiers agree on this OpenSSL:' : 'known difference, as documented:', name, '| openssl', process.versions.openssl, 'accepts:', openssl, '| noble accepts:', noble)
 }
 {
   // ES256K with the other value of s (n minus s): a different 64 bytes that verifies as well. OpenSSL accepts, noble refuses by default.
@@ -121,12 +122,12 @@ const knownDifference = (name, openssl, noble, expectOpenssl, expectNoble) => {
   knownDifference('ES256K signature with the other value of s', verifyReceipt(e, data.trusted, base.policy).accept, verifyWithNoble(e, data.trusted, base.policy), true, false)
 }
 {
-  // Ed25519 with a public key of order 1 (the identity), R the identity and S zero: this holds for every message. OpenSSL refuses, noble accepts by default (ZIP-215 rules).
+  // Ed25519 with a public key of order 1 (the identity), R the identity and S zero: this holds for every message. noble accepts by default (ZIP-215 rules). OpenSSL has changed its answer: the one of Node 24.6.0 (3.5.2) accepts it, the one of Node 24.22 (3.5.9) refuses it.
   const identity = Buffer.alloc(32); identity[0] = 1
   const sig = Buffer.alloc(64); sig[0] = 1
   const trusted = { 'ed-zero': { alg: 'EdDSA', spki: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), identity]).toString('base64url') } }
   const envelope = { payload: Buffer.from('anything').toString('base64url'), signatures: [{ alg: 'EdDSA', kid: 'ed-zero', sig: sig.toString('base64url') }] }
   const policy = { require: ['EdDSA'] }
-  knownDifference('Ed25519 identity key with a zero signature', verifyReceipt(envelope, trusted, policy).accept, verifyWithNoble(envelope, trusted, policy), false, true)
+  knownDifference('Ed25519 identity key with a zero signature', verifyReceipt(envelope, trusted, policy).accept, verifyWithNoble(envelope, trusted, policy), null, true)
 }
 process.exit(disagreements || knownChanged ? 1 : 0)
