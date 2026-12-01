@@ -17,7 +17,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pq-mutation-'))
 fs.cpSync(root, work, { recursive: true, filter: (from) => !/[\\/](node_modules|\.git)([\\/]|$)/.test(from) })
 const target = path.join(work, 'src', 'verify.mjs')
 const files = fs.readdirSync(path.join(work, 'test')).filter((f) => f.endsWith('.test.mjs')).map((f) => path.join('test', f))
-const passes = (args) => { try { execFileSync(process.execPath, args, { cwd: work, stdio: 'pipe' }); return true } catch { return false } }
+const passes = (args) => { try { execFileSync(process.execPath, args, { cwd: work, stdio: 'pipe', env: { ...process.env, PQ_FAST: '1' } }); return true } catch { return false } }
 const suiteGreen = () => passes(['--test', ...files])
 const verdictsGreen = () => passes(['tools/verdict-only.mjs'])
 const original = fs.readFileSync(target, 'utf8')

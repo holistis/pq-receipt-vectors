@@ -114,3 +114,10 @@ test('the exhaustive comparison is described with the number that the script enf
   assert.equal(5 ** 3 * 3 ** 3, 3375)
   assert.ok(read('README.md').includes('generate/exhaustive.mjs') && fs.existsSync(new URL('../generate/exhaustive-bench.mjs', import.meta.url)))
 })
+
+test('the threat model names every class of vector and says what is not covered', () => {
+  const model = read('docs/THREAT-MODEL.md')
+  for (const c of new Set(data.vectors.map((v) => v.class))) if (c !== 'accept') assert.ok(model.includes(c), `the threat model does not name the class ${c}`)
+  assert.ok(model.includes('What is outside this model') && model.includes('not a security audit'))
+  assert.equal(/[–—]|[*][*]/.test(model), false)
+})

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.6
+- Changes after an outside read of the repository and its documents: the README says less where it claimed more than the code shows (what one command can check, what an adapter must preserve, what a clean battery run covers, what the exhaustive oracle is, what a release attestation proves, which commit of other projects was read); the battery reports per group which attacks ran, were skipped or are unsupported, and a run that hangs is stopped and reported; the gate has a separate check for tool names; the release workflow refuses a tag whose commit has not passed the test check; the version tags are protected; a job runs the tests on the oldest Node that is claimed; docs/THREAT-MODEL.md says who the attacker is assumed to be. The vectors and the verifier are unchanged.
+
 ## 0.3.5
 - The attack battery knows the withdrawal of trust in an algorithm (distrust): attacks on the signature or the key id of a withdrawn entry are information, nothing else is loosened, and a verifier that stops checking the signature of a required entry is still a finding (tested). The reference target is judged under a fifth policy with trust withdrawn. The vectors and the verifier are unchanged.
 

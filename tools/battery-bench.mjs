@@ -17,7 +17,7 @@ fs.cpSync(root, work, { recursive: true, filter: (from) => !/[\\/](node_modules|
 const target = path.join(work, 'src', 'verify.mjs')
 const original = fs.readFileSync(target, 'utf8')
 const testFiles = fs.readdirSync(path.join(work, 'test')).filter((f) => f.endsWith('.test.mjs') && f !== 'battery.test.mjs').map((f) => path.join('test', f))
-const green = (args) => { try { execFileSync(process.execPath, args, { cwd: work, stdio: 'pipe' }); return true } catch { return false } }
+const green = (args) => { try { execFileSync(process.execPath, args, { cwd: work, stdio: 'pipe', env: { ...process.env, PQ_FAST: '1' } }); return true } catch { return false } }
 const detectors = { tests: () => !green(['--test', ...testFiles]), vectors: () => !green(['tools/verdict-only.mjs']), battery: () => !green(['battery/run.mjs', '--target', 'ours']) }
 
 const rows = []

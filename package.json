@@ -1,6 +1,6 @@
 {
   "name": "pq-receipt-vectors",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "description": "Test vectors for signed payment receipts that carry a classical and a post-quantum signature: what must be accepted, and what must be refused.",
