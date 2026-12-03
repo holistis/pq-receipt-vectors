@@ -2,7 +2,7 @@
 
 Test vectors for signed payment receipts that carry a classical signature and a post-quantum signature. Each vector says what a verifier must accept and what it must refuse, with the refusals that matter for a move to new signatures: a receipt with the new signature stripped, with only the old one, with an algorithm the verifier does not know, with a signature relabelled, or with one valid and one broken signature.
 
-53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.6.
+53 vectors, written for receipts of HTTP 402 payments (x402), but the envelope here is a small toy and not the format of any project. Version 0.3.7.
 
 ## Who made it
 Made by holistis (github.com/holistis). The same maker runs tokenizen (api.tokenizen.nl), an x402 service that issues EIP-712 receipts, and publishes agent-receipt-verify and x402-receipt-matrix. None of them signs with a post-quantum algorithm and none is needed for these vectors. The maker has no post-quantum format to sell, and a reader who weighs neutrality should still know about the rest.
@@ -19,7 +19,7 @@ Several proposals add post-quantum signatures to x402 payments or receipts. Wher
 
 ## Related work
 Other public sets cover the same ground for other formats and are worth reading next to this one:
-- eltociear/pqam (read at commit 72f3750, 1 December 2026): signed spending mandates for agents with ML-DSA, hybrid where every key must verify and each signature is bound to the whole signer set. Its README lists conformance vectors for signatures, policy and admission.
+- eltociear/pqam (read at commit 72f3750, 1 December 2026): signed spending mandates for agents with ML-DSA, hybrid where every key must verify and each signature is bound to the whole signer set. Its README lists conformance vectors for signatures, policy and admission. The 53 vectors are set against it, row by row, in docs/MAPPING-PQAM.md. Two of the readings were run by its maker on 3 December 2026, confirmed as bugs and fixed in 8baf560 (a signature text with spare bits was accepted, and a lone surrogate made the verify functions throw); one row stays a design difference, in his words.
 - chopmob-cloud/ap2-pq-conformance (read at commit 6798574, 1 December 2026): cross-scheme conformance fixtures for AP2 payment mandates (AlgoVoi and PQSafe). On the AlgoVoi side the v1 signed input contains the object type and the required signer set.
 - PQSafe/ap2-pq-test-vectors (read at commit e276b2d, 1 December 2026): a test set for an AP2 profile with ECDSA P-256 and ML-DSA-65. Its repository description says 78 vectors; its README lists five cases.
 
@@ -74,6 +74,7 @@ A third implementation, a different policy reading, or a vector you think is wro
 | docs/THREAT-MODEL.md | who an attacker is assumed to be, what each class of vector protects, and what is not covered |
 | docs/TRACK-RECORD.md | what was found in the work by the maker's own readers, and what was done about it |
 | docs/OUTSIDE-RUNS.md | runs by people outside the project, with their agreement |
+| docs/MAPPING-PQAM.md | the 53 vectors set against pqam, row by row, with what was read and what its maker ran |
 | generate/exhaustive.mjs | every combination inside the bounds, compared with an oracle written from METHOD.md |
 | generate/exhaustive-bench.mjs | which planted faults the exhaustive comparison notices |
 | .github/workflows/release.yml | builds the archive of a release from its tag, with a checksum and a provenance attestation, so that a download can be checked against this repository |
