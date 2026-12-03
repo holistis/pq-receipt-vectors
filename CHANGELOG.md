@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.7
+- docs/MAPPING-PQAM.md: the 53 vectors set against pqam, row by row, with what was read at commit 72f3750 and what its maker ran. He read it before publication and agreed to it. Two of the readings were real bugs in pqam and are fixed there (8baf560), one row is a design difference that he confirmed. A test keeps the counts in the table equal to its rows and to the vectors, and shows that it notices a planted fault in them. The vectors and the verifier are unchanged.
+
 ## 0.3.6
 - Changes after an outside read of the repository and its documents: the README says less where it claimed more than the code shows (what one command can check, what an adapter must preserve, what a clean battery run covers, what the exhaustive oracle is, what a release attestation proves, which commit of other projects was read); the battery reports per group which attacks ran, were skipped or are unsupported, and a run that hangs is stopped and reported; the gate has a separate check for tool names; the release workflow refuses a tag whose commit has not passed the test check; the version tags are protected; a job runs the tests on the oldest Node that is claimed; docs/THREAT-MODEL.md says who the attacker is assumed to be. The vectors and the verifier are unchanged.
 

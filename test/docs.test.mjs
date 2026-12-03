@@ -5,7 +5,7 @@ import fs from 'node:fs'
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const data = JSON.parse(read('vectors/receipt-policy-v1.json'))
 const pkg = JSON.parse(read('package.json'))
-const docs = ['README.md', 'METHOD.md', 'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md']
+const docs = ['README.md', 'METHOD.md', 'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/MAPPING-PQAM.md']
 
 test('the numbers in the README are the ones of the files: vectors, planted faults, random trials', () => {
   assert.ok(read('README.md').includes(`${data.vectors.length} vectors`))
@@ -120,4 +120,42 @@ test('the threat model names every class of vector and says what is not covered'
   for (const c of new Set(data.vectors.map((v) => v.class))) if (c !== 'accept') assert.ok(model.includes(c), `the threat model does not name the class ${c}`)
   assert.ok(model.includes('What is outside this model') && model.includes('not a security audit'))
   assert.equal(/[–—]|[*][*]/.test(model), false)
+})
+
+// The mapping onto pqam: the rows of its tables are our vectors in order of the file, the summary counts what the rows say, and the pins are named.
+const mappingProblems = (text, vectors) => {
+  const out = []
+  const tables = (text.split('## 2. The tables')[1] || '').split('## 3.')[0]
+  const rows = tables.split('\n').filter((l) => /^[|] [0-9]+ [|]/.test(l)).map((l) => { const c = l.split(' | '); return { n: Number(c[0].slice(2)), id: c[1], last: c[c.length - 1].replace(/ [|]$/, '').trim() } })
+  if (rows.length !== vectors.length) out.push(`${rows.length} rows for ${vectors.length} vectors`)
+  if (new Set(rows.map((r) => r.n)).size !== rows.length) out.push('a row number is used twice')
+  for (const r of rows) if (!vectors[r.n] || vectors[r.n].id !== r.id) out.push(`row ${r.n} is not the vector ${r.id}`)
+  const kind = (r) => (r.last.startsWith('same') ? 'same' : r.last.startsWith('differs') ? 'differs' : r.last.startsWith('N/A') ? 'N/A' : 'open')
+  const said = {}
+  for (const m of (text.split('## Summary')[1] || '').split('## 1.')[0].matchAll(/^[|] (same|differs|N\/A|open) [|] ([0-9]+) [|]/gm)) said[m[1]] = Number(m[2])
+  for (const k of ['same', 'differs', 'N/A', 'open']) {
+    const counted = rows.filter((r) => kind(r) === k).length
+    if (said[k] !== counted) out.push(`summary says ${said[k]} for ${k}, the rows say ${counted}`)
+  }
+  for (const pin of ['72f3750', '8baf560', 'Cite as: github.com/holistis/pq-receipt-vectors']) if (!text.includes(pin)) out.push('missing: ' + pin)
+  return out
+}
+
+test('the mapping onto pqam counts what its table shows, and the counting notices planted faults', () => {
+  const text = read('docs/MAPPING-PQAM.md')
+  assert.deepEqual(mappingProblems(text, data.vectors), [])
+  const rowLine = text.split('\n').find((l) => l.startsWith('| 35 | '))
+  assert.ok(rowLine && rowLine.endsWith('| same from 8baf560 (differed at 72f3750) |'), 'row 35 is not found or does not say what it must')
+  const planted = [
+    ['a row removed', text.replace(rowLine + '\n', '')],
+    ['a summary number changed', text.replace('| same | 36 |', '| same | 35 |')],
+    ['a verdict of a row changed', text.replace(rowLine, rowLine.replace('| same from 8baf560 (differed at 72f3750) |', '| differs |'))],
+    ['a vector id changed', text.replace('| 35 | reject-noncanonical-base64-trailing-bits |', '| 35 | reject-noncanonical-base64-trailing-bit |')],
+    ['a row number repeated', text.replace('| 36 | reject-standard-alphabet-in-signature |', '| 35 | reject-standard-alphabet-in-signature |')],
+    ['a pin removed', text.replaceAll('8baf560', '0000000')],
+  ]
+  for (const [name, mutated] of planted) {
+    assert.notEqual(mutated, text, name + ': the planted fault did not change the text')
+    assert.ok(mappingProblems(mutated, data.vectors).length > 0, 'not noticed: ' + name)
+  }
 })
