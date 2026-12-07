@@ -37,6 +37,11 @@ cd generate && npm ci --ignore-scripts && node make-vectors.mjs --check && node 
 ```
 To hold your own verifier against the vectors: for every entry in vectors/receipt-policy-v1.json, apply the entry's policy to its envelope with the trusted keys of the file, and compare accept or reject with `expect.accept`. The reason code is informative: a verifier that refuses for another reason on the same input still passes.
 
+## Run it on your verifier, and tell us the result
+If you hold your own verifier against the 53 vectors, or run the attack battery on it, we list the result in docs/OUTSIDE-RUNS.md, with your agreement, whatever it is. A result that is bad for your verifier is as welcome as a good one, and you see how it is shown before it is public.
+Open an issue with: the command you ran, the commit of this repository, the version of what you ran it on, the date, and the output as it came out. Say which vectors you ran: all 53, or a part.
+So far one outside run is listed: PQSafe ran the 11 accept vectors with the reference verifier of this repository on another machine and runtime. That is a reproduction and not a second verifier, and the 42 reject vectors were not part of it. The list says so.
+
 ## Check us
 Everything this README says about the files of this repository can be checked with the commands below. What it says about other projects, standards and the outside run is not covered by them: it points at public sources instead, with the commit that was read.
 
