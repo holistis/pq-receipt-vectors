@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Only used to generate and cross-check the vectors. Not needed to run the reference verifier.",
   "dependencies": {
-    "@noble/curves": "2.4.0",
+    "@noble/curves": "2.5.1",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1"
   }
